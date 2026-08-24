@@ -52,6 +52,30 @@ class MosqueModel extends DestinationModel {
     );
   }
 
+  factory MosqueModel.fromContent(Map<String, dynamic> json) {
+    final details = Map<String, dynamic>.from(json['extra_details'] as Map? ?? const {});
+    final imageUrls = List<String>.from(details['image_urls'] as List? ?? const []);
+    return MosqueModel(
+      id: json['id'],
+      name: json['title'] ?? 'Unknown Mosque',
+      description: json['description'],
+      imageUrl: json['image_url'],
+      city: json['district'],
+      latitude: _toDouble(json['latitude']),
+      longitude: _toDouble(json['longitude']),
+      rating: _toDouble(json['rating']),
+      address: details['address'],
+      phone: details['phone'],
+      email: details['email'],
+      website: details['website'],
+      capacity: details['capacity'],
+      yearBuilt: details['year_built'],
+      architecture: details['architecture'],
+      uniqueness: details['uniqueness'],
+      imageUrls: imageUrls,
+    );
+  }
+
   static double? _toDouble(dynamic value) =>
       value is num ? value.toDouble() : double.tryParse(value?.toString() ?? '');
 }

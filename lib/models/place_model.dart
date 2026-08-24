@@ -17,4 +17,23 @@ class PlaceModel extends DestinationModel {
   /// Null means the temporary place is suitable for all mosque pages.
   final String? mosqueId;
   final String? category;
+
+  factory PlaceModel.fromContent(Map<String, dynamic> json) {
+    final details = Map<String, dynamic>.from(json['extra_details'] as Map? ?? const {});
+    return PlaceModel(
+      id: json['id'],
+      name: json['title'] ?? 'Unknown place',
+      mosqueId: details['mosque_id']?.toString(),
+      category: json['category'] ?? json['content_type'],
+      description: json['description'],
+      imageUrl: json['image_url'],
+      city: json['district'],
+      latitude: _toDouble(json['latitude']),
+      longitude: _toDouble(json['longitude']),
+      rating: _toDouble(json['rating']),
+    );
+  }
+
+  static double? _toDouble(dynamic value) =>
+      value is num ? value.toDouble() : double.tryParse(value?.toString() ?? '');
 }

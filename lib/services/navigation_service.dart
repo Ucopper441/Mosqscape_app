@@ -38,17 +38,14 @@ class NavigationService {
       'https://waze.com/ul?ll=$latitude,$longitude&navigate=yes',
     );
 
-    try {
-      // Using LaunchMode.externalApplication ensures it forces the OS to open the native app, not a webview.
-      if (await canLaunchUrl(googleMapsUrl)) {
-        await launchUrl(googleMapsUrl, mode: LaunchMode.externalApplication);
-      } else if (await canLaunchUrl(wazeUrl)) {
-        await launchUrl(wazeUrl, mode: LaunchMode.externalApplication);
-      } else {
-        throw Exception('No compatible map application found.');
-      }
-    } catch (e) {
-      throw Exception('NavigationService Error: $e');
+    // Directly launching the Google Maps web URL is more reliable than
+    // canLaunchUrl on devices that do not report a map-app handler correctly.
+    if (await launchUrl(googleMapsUrl, mode: LaunchMode.externalApplication)) {
+      return;
     }
+    if (await launchUrl(wazeUrl, mode: LaunchMode.externalApplication)) {
+      return;
+    }
+    throw Exception('No compatible map application found.');
   }
 }

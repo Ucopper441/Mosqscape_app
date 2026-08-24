@@ -21,6 +21,8 @@ class ExploreController extends ChangeNotifier {
 
   List<MosqueModel> _mosques = [];
   List<PlaceModel> _places = [];
+  List<PlaceModel> _foods = [];
+  List<PlaceModel> _events = [];
   ExploreCategory _category = ExploreCategory.mosques;
   bool _isLoading = false;
 
@@ -30,10 +32,8 @@ class ExploreController extends ChangeNotifier {
     final items = switch (_category) {
       ExploreCategory.mosques => _mosques,
       ExploreCategory.places => _places,
-      ExploreCategory.events => <DestinationModel>[],
-      ExploreCategory.foods => _places
-          .where((place) => place.category?.toLowerCase() == 'food')
-          .toList(),
+      ExploreCategory.events => _events,
+      ExploreCategory.foods => _foods,
     };
     return List.unmodifiable(items);
   }
@@ -43,6 +43,8 @@ class ExploreController extends ChangeNotifier {
     notifyListeners();
     _mosques = await _mosqueService.fetchAllMosques();
     _places = await _placeService.fetchAllPlaces();
+    _foods = await _placeService.fetchAllFoods();
+    _events = await _placeService.fetchAllEvents();
     _isLoading = false;
     notifyListeners();
   }

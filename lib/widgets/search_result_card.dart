@@ -110,14 +110,16 @@ class _MosqueImage extends StatelessWidget {
       child: SizedBox(
         width: 100,
         height: 104,
-        child: hasImage
-            ? CachedNetworkImage(
-                imageUrl: imageUrl!,
-                fit: BoxFit.cover,
-                placeholder: (_, __) => _fallback(),
-                errorWidget: (_, __, ___) => _fallback(),
-              )
-            : _fallback(),
+        child: imageUrl?.startsWith('assets/') == true
+            ? Image.asset(imageUrl!, fit: BoxFit.cover)
+            : hasImage
+                ? CachedNetworkImage(
+                    imageUrl: imageUrl!,
+                    fit: BoxFit.cover,
+                    placeholder: (_, __) => _fallback(),
+                    errorWidget: (_, __, ___) => _fallback(),
+                  )
+                : _fallback(),
       ),
     );
   }

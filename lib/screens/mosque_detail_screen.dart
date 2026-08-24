@@ -31,8 +31,9 @@ class _MosqueDetailScreenState extends State<MosqueDetailScreen> {
     final latitude = widget.mosque.latitude;
     final longitude = widget.mosque.longitude;
     if (latitude == null || longitude == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Map coordinates are not available yet.')),
+      await NavigationService.openGoogleMapsSearch(
+        placeName: widget.mosque.name,
+        city: widget.mosque.city,
       );
       return;
     }
