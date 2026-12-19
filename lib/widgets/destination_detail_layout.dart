@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../controllers/ui_preference_controller.dart';
 import '../models/destination_model.dart';
 import 'app_brand_header.dart';
 
@@ -59,9 +60,13 @@ class DestinationDetailLayout extends StatelessWidget {
                                             color: Color(0xFF173C27))),
                                     const SizedBox(height: 4),
                                     Text(
-                                      distanceLabel ??
-                                          destination.city ??
-                                          'Terengganu',
+                                      [
+                                        distanceLabel ??
+                                            destination.city ??
+                                            'Terengganu',
+                                        if (destination.distanceMeters != null)
+                                          '${UiPreferenceController.formatDistance(destination.distanceMeters)} away',
+                                      ].join(' · '),
                                       style: const TextStyle(
                                           color: Color(0xFF66806E),
                                           fontWeight: FontWeight.w600),
