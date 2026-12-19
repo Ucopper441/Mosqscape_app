@@ -71,7 +71,7 @@ class _HomeResultsState extends State<HomeResults> {
             style: const TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.bold,
-              color: Color(0xff094f45),
+              color: Color(0xff0B372F),
             ),
           ),
         ),
@@ -113,7 +113,7 @@ class _HomeResultsState extends State<HomeResults> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontWeight: FontWeight.w600,
-              color: Color(0xff094f45),
+              color: Color(0xff0B372F),
             ),
           ),
           subtitle: area.isEmpty ? null : Text(area),

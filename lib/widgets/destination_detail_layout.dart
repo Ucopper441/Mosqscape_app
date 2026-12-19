@@ -1,10 +1,13 @@
-import 'bookmark_button.dart';
-import 'destination_cover.dart';
 import 'package:flutter/material.dart';
-
+import '../controllers/app_locale.dart';
 import '../controllers/ui_preference_controller.dart';
 import '../models/destination_model.dart';
+import '../models/mosque_model.dart';
+import '../theme/mosqscape_theme.dart';
+import 'bookmark_button.dart';
+import 'destination_cover.dart';
 
+/// Matches Figma Sec 05–07 & Sec 10 (`Mosque details`, `Hill details`, `Farm details`).
 class DestinationDetailLayout extends StatelessWidget {
   const DestinationDetailLayout({
     super.key,
@@ -13,8 +16,10 @@ class DestinationDetailLayout extends StatelessWidget {
     this.imageUrls = const [],
     this.relatedSection,
     this.detailsSection,
-    this.actionLabel = 'Directions',
+    this.askCard,
+    this.actionLabel = 'Get directions',
     this.onAction,
+    this.onSeeNearby,
   });
 
   final DestinationModel destination;
@@ -22,12 +27,15 @@ class DestinationDetailLayout extends StatelessWidget {
   final List<String> imageUrls;
   final Widget? relatedSection;
   final Widget? detailsSection;
+  final Widget? askCard;
   final String actionLabel;
   final VoidCallback? onAction;
+  final VoidCallback? onSeeNearby;
 
   @override
   Widget build(BuildContext context) {
-    const green = Color(0xff094f45);
+    final l = LocaleScope.of(context);
+    final isMosque = destination is MosqueModel;
     final location = [
       destination.city,
       destination.state,
@@ -37,257 +45,274 @@ class DestinationDetailLayout extends StatelessWidget {
       if (destination.distanceMeters != null)
         '${UiPreferenceController.formatDistance(destination.distanceMeters)} away',
     ].join(' · ');
+
     return Scaffold(
-      backgroundColor: const Color(0xfffcfaf5),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 780),
-            child: Column(
+      backgroundColor: MosqColors.canvas,
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Stack(
+              clipBehavior: Clip.none,
               children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _ImageHeader(
-                          destination: destination,
-                          imageUrls: imageUrls,
+                SizedBox(
+                  height: 310,
+                  width: double.infinity,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _ImageCarousel(
+                        destination: destination,
+                        imageUrls: imageUrls,
+                      ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x66031D1B), Color(0x22031D1B)],
+                          ),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 22, 20, 24),
-                          child: Column(
+                      ),
+                      if (isMosque)
+                        Center(
+                          child: Container(
+                            width: 66,
+                            height: 66,
+                            decoration: const BoxDecoration(
+                              color: MosqColors.emerald,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black26,
+                                  blurRadius: 12,
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.mosque_outlined,
+                              color: Colors.white,
+                              size: 32,
+                            ),
+                          ),
+                        ),
+                      SafeArea(
+                        bottom: false,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Wrap(
-                                spacing: 12,
-                                runSpacing: 8,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xffdfefe5),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      typeLabel.toUpperCase(),
-                                      style: const TextStyle(
-                                        color: green,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 1.2,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                  ),
-                                  if (destination.rating != null)
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(
-                                          Icons.star_rounded,
-                                          color: Color(0xffb7771c),
-                                          size: 21,
-                                        ),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          destination.rating!.toStringAsFixed(
-                                            1,
-                                          ),
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: green,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                destination.name,
-                                style: const TextStyle(
-                                  fontSize: 27,
-                                  height: 1.14,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -.6,
-                                  color: green,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.location_on_outlined,
-                                    size: 19,
-                                    color: green,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Expanded(
-                                    child: Text(
-                                      subtitle,
-                                      style: const TextStyle(
-                                        color: Color(0xff526961),
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (destination.description?.trim().isNotEmpty ==
-                                  true) ...[
-                                const SizedBox(height: 18),
-                                Text(
-                                  destination.description!.trim(),
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    height: 1.55,
-                                    color: Color(0xff324e45),
-                                  ),
-                                ),
-                              ],
-                              if (detailsSection != null) ...[
-                                const SizedBox(height: 22),
-                                detailsSection!,
-                              ],
-                              if (relatedSection != null) ...[
-                                const SizedBox(height: 24),
-                                relatedSection!,
-                              ],
+                              const MosqBackButton(dark: true),
+                              BookmarkButton(destination),
                             ],
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
-                  child: FilledButton.icon(
-                    onPressed: onAction,
-                    icon: const Icon(Icons.directions_outlined),
-                    label: Text(
-                      actionLabel,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    height: 32,
+                    decoration: const BoxDecoration(
+                      color: MosqColors.canvas,
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(32),
                       ),
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: green,
-                      minimumSize: const Size(double.infinity, 54),
                     ),
                   ),
                 ),
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ImageHeader extends StatefulWidget {
-  const _ImageHeader({required this.destination, required this.imageUrls});
-
-  final DestinationModel destination;
-  final List<String> imageUrls;
-
-  @override
-  State<_ImageHeader> createState() => _ImageHeaderState();
-}
-
-class _ImageHeaderState extends State<_ImageHeader> {
-  int _activeIndex = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final imagePaths = widget.imageUrls.isNotEmpty
-        ? widget.imageUrls
-        : widget.destination.imageUrl?.trim().isNotEmpty == true
-        ? [widget.destination.imageUrl!]
-        : <String>[];
-    return SizedBox(
-      height: (MediaQuery.sizeOf(context).height * .34).clamp(200.0, 350.0),
-      width: double.infinity,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: imagePaths.isEmpty
-                ? DestinationCover(widget.destination)
-                : PageView.builder(
-                    itemCount: imagePaths.length,
-                    onPageChanged: (index) =>
-                        setState(() => _activeIndex = index),
-                    itemBuilder: (_, index) => DestinationCover(
-                      widget.destination,
-                      path: imagePaths[index],
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 32),
+            sliver: SliverList.list(
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.location_on_outlined,
+                      size: 18,
+                      color: MosqColors.muted,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: MosqColors.muted,
+                        ),
+                      ),
+                    ),
+                    if (destination.rating != null) ...[
+                      const Icon(
+                        Icons.star_rounded,
+                        size: 20,
+                        color: Color(0xFFB7771C),
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        destination.rating!.toStringAsFixed(1),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: MosqColors.pine,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  destination.name,
+                  style: const TextStyle(
+                    fontSize: 28,
+                    height: 1.15,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.7,
+                    color: MosqColors.pine,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: MosqColors.mintSoft,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Text(
+                      typeLabel,
+                      style: const TextStyle(
+                        color: MosqColors.emerald,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
-          ),
-          Positioned(
-            top: 12,
-            left: 12,
-            child: _RoundIconButton(
-              icon: Icons.arrow_back_rounded,
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
-          ),
-          Positioned(
-            top: 12,
-            right: 12,
-            child: BookmarkButton(widget.destination),
-          ),
-          if (imagePaths.length > 1)
-            Positioned(
-              bottom: 10,
-              left: 0,
-              right: 0,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(
-                  imagePaths.length,
-                  (index) => _PageDot(active: index == _activeIndex),
                 ),
-              ),
+                if (askCard != null) ...[
+                  const SizedBox(height: 20),
+                  askCard!,
+                ],
+                const SizedBox(height: 20),
+                MosqPillButton(
+                  label: actionLabel,
+                  onPressed: onAction,
+                ),
+                if (onSeeNearby != null) ...[
+                  const SizedBox(height: 12),
+                  MosqPillButton(
+                    label: l.tr(
+                      'See nearby attractions',
+                      'Lihat tarikan berdekatan',
+                    ),
+                    outlined: true,
+                    onPressed: onSeeNearby,
+                  ),
+                ],
+                if (destination.description?.isNotEmpty == true) ...[
+                  const SizedBox(height: 24),
+                  Text(
+                    destination.description!,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      height: 1.55,
+                      color: MosqColors.muted,
+                    ),
+                  ),
+                ],
+                if (detailsSection != null) ...[
+                  const SizedBox(height: 24),
+                  detailsSection!,
+                ],
+                if (relatedSection != null) ...[
+                  const SizedBox(height: 26),
+                  relatedSection!,
+                ],
+              ],
             ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _RoundIconButton extends StatelessWidget {
-  const _RoundIconButton({required this.icon, required this.onPressed});
-  final IconData icon;
-  final VoidCallback onPressed;
+class _ImageCarousel extends StatefulWidget {
+  const _ImageCarousel({
+    required this.destination,
+    required this.imageUrls,
+  });
+
+  final DestinationModel destination;
+  final List<String> imageUrls;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white,
-    shape: const CircleBorder(),
-    child: IconButton(tooltip: "Back", onPressed: onPressed, icon: Icon(icon)),
-  );
+  State<_ImageCarousel> createState() => _ImageCarouselState();
 }
 
-class _PageDot extends StatelessWidget {
-  const _PageDot({required this.active});
-  final bool active;
+class _ImageCarouselState extends State<_ImageCarousel> {
+  int _page = 0;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: active ? 20 : 7,
-    height: 7,
-    margin: const EdgeInsets.symmetric(horizontal: 3),
-    decoration: BoxDecoration(
-      color: active ? Colors.white : Colors.white54,
-      borderRadius: BorderRadius.circular(5),
-      boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black54)],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final urls = widget.imageUrls.isNotEmpty
+        ? widget.imageUrls
+        : [
+            if (widget.destination.imageUrl?.isNotEmpty == true)
+              widget.destination.imageUrl!,
+          ];
+    if (urls.length <= 1) {
+      return DestinationCover(widget.destination);
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        PageView.builder(
+          itemCount: urls.length,
+          onPageChanged: (i) => setState(() => _page = i),
+          itemBuilder: (_, i) {
+            final src = urls[i];
+            return src.startsWith('http')
+                ? Image.network(src, fit: BoxFit.cover)
+                : Image.asset(src, fit: BoxFit.cover);
+          },
+        ),
+        Positioned(
+          bottom: 42,
+          left: 0,
+          right: 0,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(
+              urls.length,
+              (i) => Container(
+                width: i == _page ? 18 : 7,
+                height: 7,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                decoration: BoxDecoration(
+                  color: i == _page ? MosqColors.mint : Colors.white54,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

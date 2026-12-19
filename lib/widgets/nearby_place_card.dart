@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/mosqscape_theme.dart';
 import '../models/place_model.dart';
 import 'destination_cover.dart';
 import '../controllers/ui_preference_controller.dart';
@@ -15,13 +16,17 @@ class NearbyPlaceCard extends StatelessWidget {
     width:
         148 * (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 1.6),
     child: Material(
-      color: const Color(0xFFF7F9FC),
-      borderRadius: BorderRadius.circular(12),
+      color: MosqColors.surface,
+      borderRadius: BorderRadius.circular(18),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
           padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: MosqColors.border),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -50,7 +55,7 @@ class NearbyPlaceCard extends StatelessWidget {
                     'Place',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10, color: Color(0xFF627568)),
+                style: const TextStyle(fontSize: 10, color: MosqColors.muted),
               ),
             ],
           ),

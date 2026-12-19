@@ -1,29 +1,40 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import '../widgets/discovery_sheet.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../controllers/app_locale.dart';
+import '../controllers/discovery_guide.dart';
+import '../controllers/ui_preference_controller.dart';
+import '../data/malaysia_regions.dart';
 import '../models/destination_model.dart';
-import '../models/traveller_profile.dart';
-import 'package:flutter/material.dart';
 import '../models/mosque_model.dart';
 import '../models/place_model.dart';
-import '../controllers/discovery_guide.dart';
+import '../models/traveller_profile.dart';
 import '../services/navigation_service.dart';
-import '../controllers/ui_preference_controller.dart';
+import '../theme/mosqscape_theme.dart';
+import '../widgets/destination_cover.dart';
+import '../widgets/discovery_sheet.dart';
 import '../widgets/home_results.dart';
-import 'profile_screen.dart';
+import 'ask_mosqscape_screen.dart';
+import 'location_picker_screen.dart';
 import 'mosque_detail_screen.dart';
 import 'place_detail_screen.dart';
+import 'profile_screen.dart';
 
+/// Matches Figma:
+/// - `Home / Compare modes` (`Immersive`, `Standard`, `Easy`)
+/// - `01 / Across Malaysia` & `02 / What changes`
+/// - `Sec 05–07` (`AI recommendations` map + numbered pins + preview sheet)
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.profile});
   final TravellerProfile profile;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
   late TravellerProfile _profile = widget.profile;
+
   Future<void> _editProfile() async {
     final result = await Navigator.push<TravellerProfile>(
       context,
@@ -32,32 +43,70 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted && result != null) setState(() => _profile = result);
   }
 
+  Future<void> _pickLocation() async {
+    final picked = await Navigator.push<MalaysiaRegion>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LocationPickerScreen(selected: _profile.location),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final next = _profile.copyWith(location: picked.name);
+    setState(() => _profile = next);
+    await next.save();
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final map = _MapHome(profile: _profile, onProfile: _editProfile);
+    final child = _AdaptiveHomeShell(
+      profile: _profile,
+      onProfile: _editProfile,
+      onPickLocation: _pickLocation,
+    );
     return MediaQuery(
       data: media.copyWith(
         textScaler: _profile.effective == DisplayMode.comfort
-            ? media.textScaler.clamp(minScaleFactor: 1.18)
+            ? media.textScaler.clamp(minScaleFactor: 1.12)
             : media.textScaler,
       ),
-      child: map,
+      child: child,
     );
   }
 }
 
-class _MapHome extends StatefulWidget {
-  const _MapHome({required this.profile, required this.onProfile});
+class _AdaptiveHomeShell extends StatefulWidget {
+  const _AdaptiveHomeShell({
+    required this.profile,
+    required this.onProfile,
+    required this.onPickLocation,
+  });
+
   final TravellerProfile profile;
   final VoidCallback onProfile;
+  final VoidCallback onPickLocation;
+
   @override
-  State<_MapHome> createState() => _MapHomeState();
+  State<_AdaptiveHomeShell> createState() => _AdaptiveHomeShellState();
 }
 
-class _MapHomeState extends State<_MapHome> {
+class _AdaptiveHomeShellState extends State<_AdaptiveHomeShell> {
   final p = UiPreferenceController();
   final _query = TextEditingController();
+  final _map = MapController();
+  final _guide = DiscoveryGuide();
+
+  /// Toggle between Figma Adaptive Home Hero (false) and Interactive Map View (true).
+  bool _showMap = false;
+  bool _showResults = false;
+  String _term = '';
+  DestinationModel? _preview;
+  MosqueModel? _previewOrigin;
+
+  DisplayMode get _mode => widget.profile.effective;
+  bool get _isEasy => _mode == DisplayMode.comfort;
+  bool get _isImmersive => _mode == DisplayMode.explore;
+  MalaysiaRegion get _region => regionByName(widget.profile.location);
 
   @override
   void initState() {
@@ -71,6 +120,16 @@ class _MapHomeState extends State<_MapHome> {
   }
 
   @override
+  void didUpdateWidget(_AdaptiveHomeShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.profile.location != widget.profile.location && _showMap) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _centerOnRegion();
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _map.dispose();
     _query.dispose();
@@ -78,9 +137,90 @@ class _MapHomeState extends State<_MapHome> {
     super.dispose();
   }
 
+  Future<void> _load() async {
+    await p.loadCatalogue();
+    if (mounted && _showMap) _centerOnRegion();
+  }
+
+  List<MosqueModel> _allMosques() {
+    final seen = <String>{};
+    final out = <MosqueModel>[];
+    for (final m in [...p.visibleMosques, ...featuredMalaysiaMosques]) {
+      if (seen.add(m.id.toString())) out.add(m);
+    }
+    return widget.profile.ranked(out);
+  }
+
+  List<PlaceModel> _allPlaces() {
+    final seen = <String>{};
+    final out = <PlaceModel>[];
+    for (final pl in [...p.visibleAttractions, ...featuredMalaysiaPlaces]) {
+      if (seen.add(pl.id.toString())) out.add(pl);
+    }
+    return widget.profile.ranked(out);
+  }
+
+  List<T> _filter<T extends DestinationModel>(List<T> items) {
+    final q = _term.trim().toLowerCase();
+    if (q.isEmpty) return items;
+    return items.where((d) {
+      final haystack = [
+        d.name,
+        d.city,
+        d.state,
+        d.description,
+        if (d is PlaceModel) d.category,
+        d is MosqueModel ? 'mosque masjid' : 'attraction',
+      ].whereType<String>().join(' ').toLowerCase();
+      return haystack.contains(q);
+    }).toList();
+  }
+
+  void _centerOnRegion() {
+    final region = _region;
+    final matching = _allMosques().where(
+      (m) =>
+          (m.state?.toLowerCase() == region.state.toLowerCase()) ||
+          (m.city?.toLowerCase() == region.name.toLowerCase()),
+    );
+    for (final m in matching) {
+      final pt = NavigationService.point(m);
+      if (pt != null) {
+        _map.move(pt, 12.5);
+        return;
+      }
+    }
+    _map.move(LatLng(region.latitude, region.longitude), 11.5);
+  }
+
+  void _openMap({String query = '', bool openResults = false}) {
+    setState(() {
+      _showMap = true;
+      _showResults = openResults;
+      _term = query;
+      _query.text = query;
+      _preview = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (query.trim().isNotEmpty) {
+        final first = [
+          ..._filter(_allMosques()),
+          ..._filter(_allPlaces()),
+        ].firstOrNull;
+        final pt = first == null ? null : NavigationService.point(first);
+        if (pt != null) {
+          _map.move(pt, 13.5);
+          return;
+        }
+      }
+      _centerOnRegion();
+    });
+  }
+
   Future<void> _openMosque(MosqueModel mosque) async {
     _guide.select(mosque);
-    final follow = await Navigator.of(context).push<bool>(
+    final openAsk = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (ctx) => MosqueDetailScreen(
           mosque: mosque,
@@ -88,7 +228,7 @@ class _MapHomeState extends State<_MapHome> {
         ),
       ),
     );
-    if (mounted && follow == true) _discover();
+    if (mounted && openAsk == true) _openAsk(mosque: mosque);
   }
 
   void _openPlace(PlaceModel place, {MosqueModel? fromMosque}) {
@@ -99,540 +239,1179 @@ class _MapHomeState extends State<_MapHome> {
     );
   }
 
-  static const ink = Color(0xff094f45);
-  final _map = MapController();
-  final _guide = DiscoveryGuide();
-  DestinationModel? _guidePin;
-  MosqueModel? _guideOrigin;
-  bool _list = false;
-  String _term = '';
-  Interest? _focus;
-  bool get _comfort => widget.profile.effective == DisplayMode.comfort;
-
-  @override
-  void didUpdateWidget(_MapHome oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.profile != widget.profile) {
-      _guidePin = null;
-      _focus = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _center();
-      });
-    }
-  }
-
-  List<T> _results<T extends DestinationModel>(List<T> items) {
-    final matches = items.where(_matches);
-    if (p.hasActivePreferences) return matches.toList();
-    return widget.profile.ranked(matches);
-  }
-
-  Future<void> _load() async {
-    await p.loadCatalogue();
-    if (mounted) _center();
-  }
-
-  bool _matches(DestinationModel d) =>
-      (_focus == null || _focus!.matches(d)) &&
-      [
-        d.name,
-        d.city,
-        d.state,
-        d.description,
-        if (d is PlaceModel) d.category,
-        d is MosqueModel ? 'mosque masjid' : 'attraction',
-      ].whereType<String>().join(' ').toLowerCase().contains(_term);
-
-  LatLng? _point(DestinationModel d) => NavigationService.point(d);
-
-  void _center() {
-    for (final d in [
-      ..._results(p.visibleMosques),
-      ..._results(p.visibleAttractions),
-    ]) {
-      final point = _point(d);
-      if (point != null) {
-        _map.move(point, 13);
-        return;
-      }
-    }
-  }
-
-  Future<void> _nearby() async {
-    FocusScope.of(context).unfocus();
-    _query.clear();
-    setState(() {
-      _term = '';
-      _guidePin = null;
-      _focus = null;
-      _list = false;
-    });
-    await p.sendTextPrompt('near me');
-    if (!mounted) return;
-    if (p.errorMessage != null) {
-      _notice(p.errorMessage!);
-      return;
-    }
-    _center();
-  }
-
-  void _notice(String message) {
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(message)));
-    }
-  }
-
-  void _filter(String text) {
-    setState(() {
-      _term = text.trim().toLowerCase();
-      _guidePin = null;
-      _focus = null;
-      _list = _term.isNotEmpty;
-    });
-    _center();
-  }
-
-  Future<List<MosqueModel>> _locate() async {
-    if (!mounted) return [];
-    await p.detectDeviceGps();
-    if (!mounted || p.errorMessage != null) return [];
-    return p.allMosques
-        .map(p.withDistance)
-        .whereType<MosqueModel>()
-        .where((m) => m.distanceMeters != null)
-        .toList()
-      ..sort((a, b) => a.distanceMeters!.compareTo(b.distanceMeters!));
-  }
-
-  Future<void> _discover({bool voice = false}) async {
-    FocusScope.of(context).unfocus();
-    if (p.isCatalogueLoading) {
-      _notice('Loading the catalogue. Try again in a moment.');
-      return;
-    }
-    final result =
-        await showModalBottomSheet<
-          ({DestinationModel item, bool map, MosqueModel? origin})
-        >(
-          context: context,
-          isScrollControlled: true,
-          useSafeArea: true,
-          backgroundColor: const Color(0xfff4f6f1),
-          clipBehavior: Clip.antiAlias,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          builder: (ctx) => DiscoverySheet(
-            guide: _guide,
-            profile: widget.profile,
-            draft: voice || _guide.mosque != null ? '' : _query.text,
-            voice: voice,
-            bundled: p.usingBundledCatalogue,
-            mosques: p.allMosques,
-            attractions: p.allAttractions,
-            locate: _locate,
-            onMap: (item, origin) =>
-                Navigator.pop(ctx, (item: item, map: true, origin: origin)),
-            onOpen: (item, origin) =>
-                Navigator.pop(ctx, (item: item, map: false, origin: origin)),
-          ),
-        );
-    if (!mounted || result == null) return;
-    final d = result.item;
-    if (!result.map) {
-      if (d is PlaceModel) {
-        _openPlace(d, fromMosque: result.origin);
-      } else {
-        _open(d);
-      }
-      return;
-    }
-    if (d is MosqueModel) _guide.select(d);
-    if (_point(d) == null) {
-      _open(d);
-      return;
-    }
-    p.resetPreferences();
-    _query.clear();
-    setState(() {
-      _term = '';
-      _focus = null;
-      _list = false;
-      _guidePin = d;
-      _guideOrigin = result.origin;
-    });
-    _map.move(_point(d)!, 15);
-  }
-
-  void _open(DestinationModel d) {
-    if (d is MosqueModel) _openMosque(d);
-    if (d is PlaceModel)
-      _openPlace(d, fromMosque: identical(d, _guidePin) ? _guideOrigin : null);
-  }
-
-  Marker _pin(DestinationModel d) {
-    final mosque = d is MosqueModel;
-    return Marker(
-      point: _point(d)!,
-      width: _comfort ? 60 : 48,
-      height: _comfort ? 60 : 48,
-      child: Tooltip(
-        message: d.name,
-        child: GestureDetector(
-          onTap: () => _open(d),
-          child: Center(
-            child: Container(
-              width: mosque ? (_comfort ? 56 : 44) : (_comfort ? 42 : 32),
-              height: mosque ? (_comfort ? 56 : 44) : (_comfort ? 42 : 32),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: mosque ? ink : const Color(0xffac601c),
-                border: Border.all(color: Colors.white, width: 2.5),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black26,
-                    blurRadius: 8,
-                    offset: Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: Icon(
-                mosque ? Icons.mosque_rounded : Icons.landscape_rounded,
-                size: mosque ? 23 : 17,
-                color: Colors.white,
-              ),
-            ),
-          ),
+  void _openAsk({MosqueModel? mosque, bool voice = false}) {
+    final target = mosque ?? _guide.mosque ?? _allMosques().firstOrNull;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AskMosqscapeScreen(
+          mosque: target,
+          mosques: _allMosques(),
+          attractions: _allPlaces(),
+          profile: widget.profile,
+          startWithVoice: voice,
+          locate: () async {
+            await p.sendTextPrompt('near me');
+            return _allMosques();
+          },
+          onOpenDestination: (d, origin) {
+            if (d is MosqueModel) _openMosque(d);
+            if (d is PlaceModel) _openPlace(d, fromMosque: origin);
+          },
+          onShowOnMap: (d, origin) {
+            setState(() {
+              _showMap = true;
+              _showResults = false;
+              _preview = d;
+              _previewOrigin = origin;
+            });
+            final pt = NavigationService.point(d);
+            if (pt != null) _map.move(pt, 14);
+          },
         ),
       ),
     );
   }
 
+  Future<void> _openDiscoverySheet({bool voice = false}) async {
+    final result = await showModalBottomSheet<(DestinationModel, MosqueModel?, bool)>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: MosqColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => DiscoverySheet(
+        guide: _guide,
+        mosques: _allMosques(),
+        attractions: _allPlaces(),
+        profile: widget.profile,
+        voice: voice,
+        draft: _query.text,
+        bundled: p.usingBundledCatalogue,
+        locate: () async {
+          await p.sendTextPrompt('near me');
+          return _allMosques();
+        },
+        onOpen: (d, origin) => Navigator.pop(ctx, (d, origin, false)),
+        onMap: (d, origin) => Navigator.pop(ctx, (d, origin, true)),
+      ),
+    );
+    if (!mounted || result == null) return;
+    final (d, origin, onMap) = result;
+    if (!onMap) {
+      if (d is MosqueModel) _openMosque(d);
+      if (d is PlaceModel) _openPlace(d, fromMosque: origin);
+      return;
+    }
+    setState(() {
+      _showMap = true;
+      _showResults = false;
+      _preview = d;
+      _previewOrigin = origin;
+    });
+    final pt = NavigationService.point(d);
+    if (pt != null) _map.move(pt, 14.5);
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xffe9efe9),
-    body: ListenableBuilder(
-      listenable: p,
-      builder: (context, _) {
-        final mosques = _results(p.visibleMosques);
-        final places = _results(p.visibleAttractions);
-        final busy = p.isCatalogueLoading || p.isAnalyzing || p.isLocating;
-        final first = _guidePin ?? mosques.firstOrNull ?? places.firstOrNull;
-        final area = [
-          first?.city,
-          first?.state,
-        ].whereType<String>().toSet().join(', ');
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            FlutterMap(
-              mapController: _map,
-              options: const MapOptions(
-                initialCenter: LatLng(4.5, 109),
-                initialZoom: 5,
-                minZoom: 3,
-                maxZoom: 18,
-                interactionOptions: InteractionOptions(
-                  flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+  Widget build(BuildContext context) {
+    if (!_showMap) return _buildAdaptiveHero(context);
+    return _buildMapExplore(context);
+  }
+
+  // ---------------------------------------------------------------------------
+  // FIGMA ADAPTIVE HOME HERO (Immersive / Standard / Easy)
+  // ---------------------------------------------------------------------------
+  Widget _buildAdaptiveHero(BuildContext context) {
+    final l = LocaleScope.of(context);
+    final region = _region;
+    final initial = widget.profile.displayName.characters.first.toUpperCase();
+
+    return Scaffold(
+      backgroundColor: MosqColors.pine,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 350),
+            child: Image.asset(
+              region.heroAsset,
+              key: ValueKey(region.heroAsset),
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity,
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: _isEasy
+                    ? const [
+                        Color(0xD9031C1B),
+                        Color(0x3D031C1B),
+                        Color(0x14031C1B),
+                        Color(0xF5031C1B),
+                        Color(0xFF031C1B),
+                      ]
+                    : const [
+                        Color(0xDB031C1B),
+                        Color(0x40031C1B),
+                        Color(0x03031C1B),
+                        Color(0x0F031C1B),
+                        Color(0xC7031C1B),
+                        Color(0xF7031C1B),
+                        Color(0xFF031C1B),
+                      ],
+                stops: _isEasy
+                    ? const [0.0, 0.22, 0.42, 0.62, 1.0]
+                    : const [0.0, 0.19, 0.35, 0.45, 0.63, 0.85, 1.0],
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 14, 22, 18),
+              child: Column(
+                crossAxisAlignment: _isImmersive
+                    ? CrossAxisAlignment.center
+                    : CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const MosqscapeBrandMark(light: true),
+                      const Spacer(),
+                      if (_isEasy)
+                        Tooltip(
+                          message: l.tr('My profile', 'Profil saya'),
+                          child: Material(
+                            color: MosqColors.pine.withValues(alpha: 0.72),
+                            shape: StadiumBorder(
+                              side: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: InkWell(
+                              customBorder: const StadiumBorder(),
+                              onTap: widget.onProfile,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 11,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.person_outline_rounded,
+                                      color: Colors.white,
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      l.tr('Profile', 'Profil'),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        Tooltip(
+                          message: l.tr('My profile', 'Profil saya'),
+                          child: Material(
+                            color: MosqColors.pine.withValues(alpha: 0.6),
+                            shape: CircleBorder(
+                              side: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: widget.onProfile,
+                              child: SizedBox(
+                                width: 46,
+                                height: 46,
+                                child: Center(
+                                  child: widget.profile.name.isNotEmpty
+                                      ? Text(
+                                          initial,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.person_outline_rounded,
+                                          color: Colors.white,
+                                          size: 24,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Material(
+                      color: MosqColors.pine.withValues(alpha: 0.84),
+                      shape: StadiumBorder(
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.44),
+                        ),
+                      ),
+                      child: InkWell(
+                        customBorder: const StadiumBorder(),
+                        onTap: widget.onPickLocation,
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: _isEasy ? 12 : 10,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.location_on_outlined,
+                                color: MosqColors.mint,
+                                size: _isEasy ? 22 : 19,
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                region.name,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: _isEasy ? 18 : 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (_isEasy)
+                    _buildEasyControls(context, l)
+                  else if (_isImmersive)
+                    _buildImmersiveControls(context, l, region)
+                  else
+                    _buildStandardControls(context, l, region),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildImmersiveControls(
+    BuildContext context,
+    AppLocaleController l,
+    MalaysiaRegion region,
+  ) => Column(
+    children: [
+      Text(
+        region.headlineTop,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 44,
+          height: 1.04,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -1.6,
+          color: Colors.white,
+        ),
+      ),
+      Text(
+        region.headlineAccent,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 44,
+          height: 1.06,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -1.6,
+          color: MosqColors.mint,
+        ),
+      ),
+      const SizedBox(height: 36),
+      _HeroSearchPill(
+        hint: region.searchHint,
+        height: 64,
+        onTapSearch: () => _openMap(openResults: true),
+        onTapVoice: () => _openAsk(voice: true),
+      ),
+      const SizedBox(height: 14),
+      TextButton.icon(
+        onPressed: () => _openMap(),
+        style: TextButton.styleFrom(
+          foregroundColor: Colors.white,
+          minimumSize: const Size(double.infinity, 48),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        icon: const Icon(Icons.map_outlined, size: 21),
+        label: Text(l.tr('Explore map', 'Teroka peta')),
+      ),
+    ],
+  );
+
+  Widget _buildStandardControls(
+    BuildContext context,
+    AppLocaleController l,
+    MalaysiaRegion region,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        region.headlineTop,
+        style: const TextStyle(
+          fontSize: 41,
+          height: 1.06,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -1.5,
+          color: Colors.white,
+        ),
+      ),
+      Text(
+        region.headlineAccent,
+        style: const TextStyle(
+          fontSize: 41,
+          height: 1.08,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -1.5,
+          color: MosqColors.mint,
+        ),
+      ),
+      const SizedBox(height: 12),
+      Text(
+        region.subtitle,
+        style: const TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w500,
+          color: Colors.white,
+        ),
+      ),
+      const SizedBox(height: 28),
+      _HeroSearchPill(
+        hint: region.searchHint,
+        height: 70,
+        onTapSearch: () => _openMap(openResults: true),
+        onTapVoice: () => _openAsk(voice: true),
+      ),
+      const SizedBox(height: 14),
+      SizedBox(
+        width: double.infinity,
+        height: 60,
+        child: OutlinedButton.icon(
+          onPressed: () => _openMap(),
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            foregroundColor: Colors.white,
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.45)),
+            shape: const StadiumBorder(),
+            textStyle: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          icon: const Icon(Icons.map_outlined, size: 23),
+          label: Text(l.tr('Explore map', 'Teroka peta')),
+        ),
+      ),
+    ],
+  );
+
+  Widget _buildEasyControls(BuildContext context, AppLocaleController l) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l.tr('Where would you\nlike to go?', 'Ke mana anda\ningin pergi?'),
+            style: const TextStyle(
+              fontSize: 34,
+              height: 1.15,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -1.0,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 26),
+          MosqPillButton(
+            label: l.tr('Speak to search', 'Bercakap untuk cari'),
+            mint: true,
+            height: 68,
+            leadingIcon: Icons.mic_none_rounded,
+            icon: null,
+            onPressed: () => _openAsk(voice: true),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 68,
+            child: ElevatedButton.icon(
+              onPressed: () => _openMap(openResults: true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: MosqColors.pine,
+                shape: const StadiumBorder(),
+                elevation: 0,
+                textStyle: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.example.mosqscape_app',
-                ),
-                MarkerLayer(
-                  markers: [
-                    for (final d in [...places.reversed, ...mosques.reversed])
-                      if (_point(d) != null &&
-                          !(d.id == _guidePin?.id &&
-                              d.runtimeType == _guidePin.runtimeType))
-                        _pin(d),
-                    if (_guidePin != null) _pin(_guidePin!),
-                    if (p.userLat != null && p.userLng != null)
-                      Marker(
-                        point: LatLng(p.userLat!, p.userLng!),
-                        child: const Icon(
-                          Icons.my_location,
-                          color: Colors.blue,
-                        ),
-                      ),
-                  ],
-                ),
-              ],
+              icon: const Icon(Icons.keyboard_outlined, size: 25),
+              label: Text(l.tr('Type to search', 'Taip untuk cari')),
             ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 62,
+            child: OutlinedButton.icon(
+              onPressed: () => _openMap(),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.45)),
+                shape: const StadiumBorder(),
+                textStyle: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              icon: const Icon(Icons.map_outlined, size: 24),
+              label: Text(l.tr('Open map', 'Buka peta')),
+            ),
+          ),
+        ],
+      );
 
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: Column(
-                  children: [
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 580),
-                      child: Material(
-                        elevation: 5,
-                        shadowColor: Colors.black38,
-                        borderRadius: BorderRadius.circular(26),
-                        color: Colors.white,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 9, 9, 9),
-                          child: Column(
-                            children: [
-                              Row(
-                                children: [
-                                  IconButton(
-                                    tooltip: 'My profile',
-                                    onPressed: widget.onProfile,
-                                    icon: CircleAvatar(
-                                      radius: _comfort ? 22 : 18,
-                                      backgroundColor: ink,
-                                      foregroundColor: Colors.white,
-                                      child: widget.profile.name.isEmpty
-                                          ? const Icon(
-                                              Icons.person_outline_rounded,
-                                            )
-                                          : Text(
-                                              widget
-                                                  .profile
-                                                  .name
-                                                  .characters
-                                                  .first
-                                                  .toUpperCase(),
-                                            ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      area.isEmpty ? 'Malaysia' : area,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        color: ink,
-                                      ),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Find nearby mosques',
-                                    onPressed: busy ? null : _nearby,
-                                    icon: const Icon(
-                                      Icons.my_location_rounded,
-                                      color: ink,
-                                    ),
-                                  ),
-                                ],
+  // ---------------------------------------------------------------------------
+  // FIGMA SEC 05–07 • MAP EXPLORE + NUMBERED PINS + PREVIEW SHEET
+  // ---------------------------------------------------------------------------
+  Widget _buildMapExplore(BuildContext context) {
+    final l = LocaleScope.of(context);
+    final mosques = _filter(_allMosques());
+    final places = _filter(_allPlaces());
+    final featuredMosque = _preview is MosqueModel
+        ? _preview as MosqueModel
+        : mosques.firstOrNull;
+    final nearbyPlaces = places.take(3).toList();
+
+    return Scaffold(
+      backgroundColor: MosqColors.mintSoft,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          FlutterMap(
+            mapController: _map,
+            options: MapOptions(
+              initialCenter: LatLng(_region.latitude, _region.longitude),
+              initialZoom: 11.5,
+              minZoom: 4,
+              maxZoom: 18,
+              interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+              ),
+              onTap: (_, _) {
+                if (_preview != null) setState(() => _preview = null);
+              },
+            ),
+            children: [
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.example.mosqscape_app',
+              ),
+              MarkerLayer(
+                markers: [
+                  for (var i = 0; i < places.length; i++)
+                    if (NavigationService.point(places[i]) case final pt?)
+                      Marker(
+                        point: pt,
+                        width: 44,
+                        height: 44,
+                        child: GestureDetector(
+                          onTap: () => setState(() {
+                            _preview = places[i];
+                            _previewOrigin = featuredMosque;
+                            _showResults = false;
+                          }),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: MosqColors.surface,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: _preview?.id == places[i].id
+                                    ? MosqColors.pine
+                                    : MosqColors.emerald,
+                                width: _preview?.id == places[i].id ? 3 : 2,
                               ),
-                              TextField(
-                                controller: _query,
-                                onChanged: _filter,
-                                onSubmitted: _filter,
-                                textInputAction: TextInputAction.search,
-                                decoration: InputDecoration(
-                                  filled: true,
-                                  fillColor: const Color(0xfff0f5f2),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(28),
-                                    borderSide: BorderSide.none,
-                                  ),
-                                  prefixIcon: const Icon(
-                                    Icons.search_rounded,
-                                    color: ink,
-                                  ),
-                                  hintText: 'Search mosques or places',
-                                  hintStyle: const TextStyle(fontSize: 14),
-                                  suffixIcon: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (_term.isNotEmpty)
-                                        IconButton(
-                                          onPressed: () {
-                                            _query.clear();
-                                            _filter('');
-                                          },
-                                          icon: const Icon(Icons.close),
-                                        ),
-                                      IconButton.filled(
-                                        style: IconButton.styleFrom(
-                                          backgroundColor: ink,
-                                        ),
-                                        tooltip: 'Voice search',
-                                        onPressed: busy
-                                            ? null
-                                            : () => _discover(voice: true),
-                                        icon: const Icon(Icons.mic_rounded),
-                                      ),
-                                    ],
-                                  ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Colors.black26,
+                                  blurRadius: 8,
+                                  offset: Offset(0, 3),
                                 ),
-                              ),
-                              if (busy) const LinearProgressIndicator(),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (widget.profile.effective == DisplayMode.explore &&
-                        _term.isEmpty &&
-                        !busy &&
-                        MediaQuery.viewInsetsOf(context).bottom == 0)
-                      SizedBox(
-                        height: 52,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              for (final interest
-                                  in (widget.profile.interests.isEmpty
-                                      ? Interest.values
-                                      : widget.profile.interests))
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                  ),
-                                  child: FilterChip(
-                                    selected: _focus == interest,
-                                    label: Text(interest.label),
-                                    backgroundColor: Colors.white,
-                                    selectedColor: ink,
-                                    checkmarkColor: Colors.white,
-                                    labelStyle: TextStyle(
-                                      color: _focus == interest
-                                          ? Colors.white
-                                          : ink,
-                                    ),
-                                    onSelected: (value) {
-                                      setState(() {
-                                        _guidePin = null;
-                                        _focus = value ? interest : null;
-                                      });
-                                      _center();
-                                      if (_results(p.visibleMosques).isEmpty &&
-                                          _results(
-                                            p.visibleAttractions,
-                                          ).isEmpty) {
-                                        _notice(
-                                          'No matching listings. Tap the interest again to show all.',
-                                        );
-                                      }
-                                    },
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    if (p.usingBundledCatalogue)
-                      Material(
-                        color: const Color(0xfffcf6e7),
-                        borderRadius: BorderRadius.circular(20),
-                        child: InkWell(
-                          onTap: busy ? null : _load,
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
+                              ],
                             ),
+                            alignment: Alignment.center,
                             child: Text(
-                              'Using built-in Terengganu listings  •  Retry',
-                              style: TextStyle(fontSize: 12),
+                              '${i + 1}',
+                              style: const TextStyle(
+                                color: MosqColors.pine,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: _list
-                          ? ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 580),
-                              child: Material(
+                  for (final m in mosques)
+                    if (NavigationService.point(m) case final pt?)
+                      Marker(
+                        point: pt,
+                        width: _isEasy ? 58 : 48,
+                        height: _isEasy ? 58 : 48,
+                        child: GestureDetector(
+                          onTap: () => setState(() {
+                            _preview = m;
+                            _previewOrigin = null;
+                            _showResults = false;
+                          }),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: MosqColors.emerald,
+                              shape: BoxShape.circle,
+                              border: Border.all(
                                 color: Colors.white,
-                                borderRadius: BorderRadius.circular(24),
-                                clipBehavior: Clip.antiAlias,
-                                child: HomeResults(
-                                  mosques: mosques,
-                                  places: places,
-                                  mosqueTitle: p.mosqueSectionTitle,
-                                  placeTitle: p.placeSectionTitle,
-                                  matches: _matches,
-                                  open: _open,
-                                  close: () => setState(() => _list = false),
-                                  loading: busy,
-                                  error: p.errorMessage,
-                                  reset: p.hasActivePreferences
-                                      ? p.resetPreferences
-                                      : null,
+                                width: 3,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Colors.black26,
+                                  blurRadius: 10,
+                                  offset: Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.mosque_outlined,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            ],
+          ),
+          // Top floating search & back pill
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 580),
+                  child: Material(
+                    elevation: 6,
+                    shadowColor: Colors.black26,
+                    borderRadius: BorderRadius.circular(32),
+                    color: MosqColors.surface,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: l.tr('Back', 'Kembali'),
+                            icon: const Icon(
+                              Icons.arrow_back_rounded,
+                              color: MosqColors.pine,
+                            ),
+                            onPressed: () => setState(() {
+                              _showMap = false;
+                              _showResults = false;
+                              _preview = null;
+                            }),
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: _query,
+                              onChanged: (v) => setState(() => _term = v),
+                              decoration: InputDecoration(
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                fillColor: Colors.transparent,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                                hintText: l.tr(
+                                  'Mosques & sights in ${_region.name}',
+                                  'Masjid & tarikan di ${_region.name}',
                                 ),
                               ),
-                            )
-                          : const SizedBox.expand(),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xffffe5ae),
-                            foregroundColor: ink,
-                            minimumSize: Size(110, _comfort ? 60 : 48),
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                          ),
-                          onPressed: busy ? null : () => _discover(),
-                          icon: const Icon(
-                            Icons.auto_awesome_rounded,
-                            size: 19,
-                          ),
-                          label: const Text('Ask guide'),
-                        ),
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: ink,
-                            minimumSize: Size(120, _comfort ? 60 : 48),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                          ),
-                          onPressed: () {
-                            FocusScope.of(context).unfocus();
-                            setState(() => _list = !_list);
-                          },
-                          icon: Icon(
-                            _list
-                                ? Icons.map_outlined
-                                : Icons.format_list_bulleted_rounded,
-                          ),
-                          label: Text(_list ? 'Show map' : 'View results'),
-                        ),
-                      ],
-                    ),
-                    Align(
-                      alignment: Alignment.bottomRight,
-                      child: Material(
-                        color: Colors.white,
-                        child: InkWell(
-                          onTap: () => launchUrl(
-                            Uri.parse(
-                              'https://www.openstreetmap.org/copyright',
                             ),
                           ),
-                          child: const Text(
-                            ' © OpenStreetMap contributors ',
-                            style: TextStyle(fontSize: 11),
+                          if (_term.isNotEmpty)
+                            IconButton(
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () {
+                                _query.clear();
+                                setState(() => _term = '');
+                              },
+                            ),
+                          Material(
+                            color: MosqColors.emerald,
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => _openDiscoverySheet(voice: true),
+                              child: const SizedBox(
+                                width: 42,
+                                height: 42,
+                                child: Icon(
+                                  Icons.mic_none_rounded,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Bottom sheet: Preview Card / Results / Recommendations
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 620),
+              child: _preview != null
+                  ? _MapPreviewCard(
+                      destination: _preview!,
+                      onClose: () => setState(() => _preview = null),
+                      onDetails: () {
+                        final item = _preview!;
+                        final origin = _previewOrigin;
+                        if (item is MosqueModel) _openMosque(item);
+                        if (item is PlaceModel) {
+                          _openPlace(item, fromMosque: origin);
+                        }
+                      },
+                    )
+                  : _showResults
+                  ? _buildFullResultsSheet(context, l, mosques, places)
+                  : _buildRecommendationsSheet(
+                      context,
+                      l,
+                      featuredMosque,
+                      nearbyPlaces,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRecommendationsSheet(
+    BuildContext context,
+    AppLocaleController l,
+    MosqueModel? mosque,
+    List<PlaceModel> nearbyPlaces,
+  ) => Container(
+    padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+    decoration: const BoxDecoration(
+      color: MosqColors.canvas,
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black26,
+          blurRadius: 20,
+          offset: Offset(0, -4),
+        ),
+      ],
+    ),
+    child: SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 42,
+              height: 4,
+              decoration: BoxDecoration(
+                color: MosqColors.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              const Icon(
+                Icons.mosque_outlined,
+                color: MosqColors.pine,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                l.tr('Nearby mosque', 'Masjid berdekatan'),
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  color: MosqColors.pine,
+                ),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => setState(() => _showResults = true),
+                style: TextButton.styleFrom(
+                  foregroundColor: MosqColors.emerald,
+                  textStyle: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                child: Text(l.tr('View all', 'Lihat semua')),
+              ),
+            ],
+          ),
+          if (mosque != null) ...[
+            const SizedBox(height: 8),
+            Material(
+              color: MosqColors.emerald,
+              borderRadius: BorderRadius.circular(20),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () => _openMosque(mosque),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.mosque_outlined,
+                        color: MosqColors.mint,
+                        size: 26,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              mosque.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              l.tr(
+                                'Prayer stop in ${mosque.city ?? _region.name}',
+                                'Hentian solat di ${mosque.city ?? _region.name}',
+                              ),
+                              style: const TextStyle(
+                                color: MosqColors.mint,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: Colors.white,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ],
-        );
-      },
+          if (nearbyPlaces.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              l.tr('Nearby attractions', 'Tarikan berdekatan'),
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: MosqColors.pine,
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (var i = 0; i < nearbyPlaces.length; i++) ...[
+              Material(
+                color: MosqColors.surface,
+                borderRadius: BorderRadius.circular(18),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () => _openPlace(
+                    nearbyPlaces[i],
+                    fromMosque: mosque,
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: MosqColors.border),
+                    ),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: SizedBox(
+                            width: 52,
+                            height: 52,
+                            child: DestinationCover(
+                              nearbyPlaces[i],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${i + 1}. ${nearbyPlaces[i].name}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: MosqColors.pine,
+                                ),
+                              ),
+                              Text(
+                                nearbyPlaces[i].category ??
+                                    nearbyPlaces[i].city ??
+                                    'Malaysia',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: MosqColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: MosqColors.muted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (i < nearbyPlaces.length - 1) const SizedBox(height: 8),
+            ],
+          ],
+        ],
+      ),
     ),
   );
+
+  Widget _buildFullResultsSheet(
+    BuildContext context,
+    AppLocaleController l,
+    List<MosqueModel> mosques,
+    List<PlaceModel> places,
+  ) => Container(
+    height: MediaQuery.sizeOf(context).height * 0.62,
+    decoration: const BoxDecoration(
+      color: MosqColors.canvas,
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black26,
+          blurRadius: 20,
+          offset: Offset(0, -4),
+        ),
+      ],
+    ),
+    child: SafeArea(
+      top: false,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 12, 6),
+            child: Row(
+              children: [
+                Text(
+                  l.tr('All results', 'Semua hasil'),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: MosqColors.pine,
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: () => setState(() => _showResults = false),
+                  child: Text(l.tr('Compact', 'Padat')),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: HomeResults(
+              mosques: mosques,
+              places: places,
+              mosqueTitle: l.tr('Mosques', 'Masjid'),
+              placeTitle: l.tr('Attractions', 'Tarikan'),
+              open: (d) {
+                if (d is MosqueModel) _openMosque(d);
+                if (d is PlaceModel) _openPlace(d);
+              },
+              close: () => setState(() => _showResults = false),
+              matches: (_) => true,
+              loading: p.isCatalogueLoading,
+              error: p.errorMessage,
+              reset: p.resetPreferences,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _HeroSearchPill extends StatelessWidget {
+  const _HeroSearchPill({
+    required this.hint,
+    required this.height,
+    required this.onTapSearch,
+    required this.onTapVoice,
+  });
+
+  final String hint;
+  final double height;
+  final VoidCallback onTapSearch;
+  final VoidCallback onTapVoice;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    borderRadius: BorderRadius.circular(height / 2),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(height / 2),
+      onTap: onTapSearch,
+      child: Container(
+        height: height,
+        padding: const EdgeInsets.fromLTRB(20, 8, 10, 8),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.search_rounded,
+              color: MosqColors.emerald,
+              size: 26,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                hint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  color: MosqColors.muted,
+                ),
+              ),
+            ),
+            Material(
+              color: MosqColors.emerald,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onTapVoice,
+                child: const SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Icon(
+                    Icons.mic_none_rounded,
+                    color: Colors.white,
+                    size: 24,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Matches Figma Sec 05–07 in-map preview card (`Mosque preview`, `Hill preview`, `Farm preview`).
+class _MapPreviewCard extends StatelessWidget {
+  const _MapPreviewCard({
+    required this.destination,
+    required this.onClose,
+    required this.onDetails,
+  });
+
+  final DestinationModel destination;
+  final VoidCallback onClose;
+  final VoidCallback onDetails;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = LocaleScope.of(context);
+    final isMosque = destination is MosqueModel;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+      decoration: const BoxDecoration(
+        color: MosqColors.canvas,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black26,
+            blurRadius: 20,
+            offset: Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: MosqColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: SizedBox(
+                height: 120,
+                width: double.infinity,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    DestinationCover(destination),
+                    if (isMosque)
+                      Center(
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          decoration: const BoxDecoration(
+                            color: MosqColors.emerald,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.mosque_outlined,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    destination.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                      color: MosqColors.pine,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Material(
+                  color: MosqColors.mintSoft,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: onClose,
+                    child: const SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(
+                        Icons.close_rounded,
+                        color: MosqColors.pine,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              destination.description ??
+                  [destination.city, destination.state]
+                      .whereType<String>()
+                      .join(', '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 15,
+                height: 1.45,
+                color: MosqColors.muted,
+              ),
+            ),
+            const SizedBox(height: 18),
+            MosqPillButton(
+              label: l.tr('View details', 'Lihat butiran'),
+              onPressed: onDetails,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -9,11 +9,13 @@ import '../services/navigation_service.dart';
 import '../services/nearby_places.dart';
 import '../services/place_service.dart';
 import '../widgets/destination_cover.dart';
+import 'halal_check_screen.dart';
 import 'place_detail_screen.dart';
 
-const _green = Color(0xff094f45);
-const _muted = Color(0xff506e62);
-const _paper = Color(0xfffcfaf5);
+import '../theme/mosqscape_theme.dart';
+const _green = MosqColors.emerald;
+const _muted = MosqColors.muted;
+const _paper = MosqColors.canvas;
 const _modes = {
   TravelMode.driving: ('Drive', Icons.directions_car_outlined),
   TravelMode.walking: ('Walk', Icons.directions_walk_rounded),
@@ -542,6 +544,17 @@ class _ExploreNearbyState extends State<_ExploreNearby> {
                     ),
                   ),
                 for (final place in places) _place(place),
+                if (_food)
+                  TextButton.icon(
+                    icon: const Icon(Icons.verified_user_outlined, size: 18),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const HalalCheckScreen(),
+                      ),
+                    ),
+                    label: const Text('Check with JAKIM'),
+                  ),
                 TextButton.icon(
                   icon: const Icon(Icons.open_in_new_rounded, size: 18),
                   onPressed: () => widget.onLink(

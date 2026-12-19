@@ -11,8 +11,9 @@ import '../services/place_service.dart';
 import '../screens/directions_screen.dart';
 import 'destination_cover.dart';
 
-const _ink = Color(0xff094f45);
-const _mint = Color(0xffe3f2e9);
+import '../theme/mosqscape_theme.dart';
+const _ink = MosqColors.emerald;
+const _mint = MosqColors.mintSoft;
 
 class DiscoverySheet extends StatefulWidget {
   const DiscoverySheet({
@@ -265,7 +266,7 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
                           area,
                           style: const TextStyle(
                             fontSize: 12,
-                            color: Color(0xff516860),
+                            color: MosqColors.muted,
                           ),
                         ),
                     ],
@@ -367,7 +368,7 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
                   children: [
                     const CircleAvatar(
                       backgroundColor: _ink,
-                      foregroundColor: Color(0xffffdf9d),
+                      foregroundColor: MosqColors.mint,
                       child: Icon(Icons.auto_awesome_rounded),
                     ),
                     const SizedBox(width: 10),
@@ -389,7 +390,7 @@ class _DiscoverySheetState extends State<DiscoverySheet> {
                               if (widget.bundled) 'Terengganu sample',
                             ].join(' · '),
                             style: const TextStyle(
-                              color: Color(0xff516860),
+                              color: MosqColors.muted,
                               fontSize: 12,
                             ),
                           ),

@@ -1,161 +1,206 @@
 import 'package:flutter/material.dart';
+import '../controllers/app_locale.dart';
+import '../models/traveller_profile.dart';
+import '../theme/mosqscape_theme.dart';
+import 'auth_screen.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
-import '../models/traveller_profile.dart';
 
+/// Matches Figma Sec 01 • Welcome (`12:40`).
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
+  Future<void> _startOnboarding(
+    BuildContext context, {
+    String name = '',
+    String email = '',
+    bool isGuest = true,
+  }) async {
+    final profile = await Navigator.push<TravellerProfile>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProfileScreen(
+          prefillName: name,
+          prefillEmail: email,
+          isGuest: isGuest,
+        ),
+      ),
+    );
+    if (!context.mounted || profile == null) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => HomeScreen(profile: profile)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width > 740;
+    final l = LocaleScope.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xff073d38),
+      backgroundColor: MosqColors.pine,
       body: Stack(
         fit: StackFit.expand,
         children: [
           Image.asset(
-            'assets/Masjid_Kristal_1.jpg',
+            'assets/MasjidTerapung1.jpg',
             fit: BoxFit.cover,
-            alignment: const Alignment(.25, 0),
+            alignment: const Alignment(0, -0.15),
           ),
-          DecoratedBox(
+          const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                begin: wide ? Alignment.centerLeft : Alignment.bottomCenter,
-                end: wide ? Alignment.centerRight : Alignment.topCenter,
-                colors: const [
-                  Color(0xff052e2c),
-                  Color(0xc2093533),
-                  Color(0x12002629),
-                  Color(0x50002629),
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xA3031D1B),
+                  Color(0x00031D1B),
+                  Color(0x0D031D1B),
+                  Color(0xCF031D1B),
+                  Color(0xFC031D1B),
                 ],
-                stops: const [0, .32, .78, 1],
+                stops: [0.0, 0.24, 0.42, 0.64, 1.0],
               ),
             ),
           ),
           SafeArea(
             child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: wide ? 72 : 26,
-                vertical: 30,
-              ),
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.mosque_rounded,
-                        color: Color(0xfff6d396),
-                        size: 32,
-                      ),
-                      SizedBox(width: 10),
-                      Text(
-                        'Mosqscape',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 23,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -.7,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Expanded(
-                    child: Align(
-                      alignment: wide
-                          ? Alignment.centerLeft
-                          : Alignment.bottomCenter,
-                      child: SingleChildScrollView(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 510),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'EXPLORE MALAYSIA',
-                                style: TextStyle(
-                                  color: Color(0xffffdf9d),
-                                  fontSize: 12,
-                                  letterSpacing: 2.5,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              Text(
-                                'Every mosque\nhas a story.',
-                                style: TextStyle(
-                                  fontSize: wide ? 64 : 43,
-                                  height: 1.04,
-                                  letterSpacing: -1.8,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                              const Text(
-                                'Find a mosque, discover its history and explore the places around it.',
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  height: 1.45,
-                                  color: Color(0xffe2eeea),
-                                ),
-                              ),
-                              const SizedBox(height: 32),
-                              SizedBox(
-                                width: wide ? 270 : double.infinity,
-                                height: 58,
-                                child: FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: const Color(0xfffff9ee),
-                                    foregroundColor: const Color(0xff083e36),
-                                  ),
-                                  onPressed: () async {
-                                    final profile =
-                                        await Navigator.push<TravellerProfile>(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const ProfileScreen(),
-                                          ),
-                                        );
-                                    if (!context.mounted || profile == null)
-                                      return;
-                                    Navigator.pushReplacement(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            HomeScreen(profile: profile),
-                                      ),
-                                    );
-                                  },
-                                  child: const Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Flexible(
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            'Start exploring',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 17,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      Icon(Icons.arrow_forward_rounded),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
+                  const MosqscapeBrandMark(light: true),
+                  const Spacer(),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Column(
+                      children: [
+                        Text(
+                          l.tr('Explore Malaysia', 'Teroka Malaysia'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 40,
+                            height: 1.08,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -1.4,
+                            color: Colors.white,
                           ),
                         ),
-                      ),
+                        Text(
+                          l.tr('your way.', 'cara anda.'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 40,
+                            height: 1.08,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -1.4,
+                            color: MosqColors.mint,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          l.tr(
+                            'Find mosques and places you’ll love.',
+                            'Cari masjid dan tempat menarik yang anda sukai.',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        MosqPillButton(
+                          label: l.tr('Create account', 'Daftar akaun'),
+                          mint: true,
+                          height: 60,
+                          onPressed: () async {
+                            final account = await Navigator.push<AuthResult>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const AuthScreen(isSignUp: true),
+                              ),
+                            );
+                            if (!context.mounted || account == null) return;
+                            await _startOnboarding(
+                              context,
+                              name: account.name,
+                              email: account.email,
+                              isGuest: false,
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: TextButton(
+                            onPressed: () => _startOnboarding(context),
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              textStyle: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                            child: Text(
+                              l.tr('Continue as guest', 'Teruskan sebagai tetamu'),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: TextButton(
+                            onPressed: () async {
+                              final account = await Navigator.push<AuthResult>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const AuthScreen(isSignUp: false),
+                                ),
+                              );
+                              if (!context.mounted || account == null) return;
+                              final existing = await TravellerProfile.load();
+                              if (!context.mounted) return;
+                              final profile = (existing ??
+                                      const TravellerProfile())
+                                  .copyWith(
+                                    name: account.name.isNotEmpty
+                                        ? account.name
+                                        : existing?.name ?? '',
+                                    email: account.email,
+                                    isGuest: false,
+                                  );
+                              await profile.save();
+                              if (!context.mounted) return;
+                              Navigator.pushReplacement(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => HomeScreen(profile: profile),
+                                ),
+                              );
+                            },
+                            style: TextButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              textStyle: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                            child: Text(
+                              l.tr(
+                                'I already have an account',
+                                'Saya sudah ada akaun',
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                     ),
                   ),
                 ],

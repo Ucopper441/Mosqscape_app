@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/mosqscape_theme.dart';
 import '../controllers/saved_places.dart';
 import '../models/destination_model.dart';
 
@@ -54,15 +55,15 @@ class BookmarkButton extends StatelessWidget {
         tooltip: label,
         onPressed: store.busy ? null : toggle,
         icon: icon,
-        color: const Color(0xff094f45),
+        color: MosqColors.emerald,
       );
     return Tooltip(
       message: label,
       child: FilledButton.icon(
         onPressed: store.busy ? null : toggle,
         style: FilledButton.styleFrom(
-          backgroundColor: saved ? const Color(0xff094f45) : Colors.white,
-          foregroundColor: saved ? Colors.white : const Color(0xff094f45),
+          backgroundColor: saved ? MosqColors.emerald : Colors.white,
+          foregroundColor: saved ? Colors.white : MosqColors.pine,
           elevation: 2,
           minimumSize: const Size(96, 48),
         ),
