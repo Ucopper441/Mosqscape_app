@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../controllers/app_locale.dart';
 import '../theme/mosqscape_theme.dart';
 
@@ -9,7 +8,8 @@ class AuthResult {
   final String email;
 }
 
-/// Matches Figma Sec 01 (`Create account`, `12:58`) & Sec 03 (`Sign in`, `12:87`).
+/// Demo-mode auth screen matching Figma Sec 01 (`Create account`, `12:58`)
+/// and Sec 03 (`Sign in`, `12:87`). Accepts inputs locally without backend calls.
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key, this.isSignUp = true});
   final bool isSignUp;
@@ -23,9 +23,6 @@ class _AuthScreenState extends State<AuthScreen> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
-  final _formKey = GlobalKey<FormState>();
-  bool _submitting = false;
-  String? _error;
 
   @override
   void dispose() {
@@ -35,58 +32,17 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+  void _submit() {
     FocusScope.of(context).unfocus();
-    setState(() {
-      _submitting = true;
-      _error = null;
-    });
-
-    final email = _email.text.trim();
-    final name = _name.text.trim().isNotEmpty
-        ? _name.text.trim()
-        : email.split('@').first;
-
-    try {
-      final auth = Supabase.instance.client.auth;
-      if (_isSignUp) {
-        final res = await auth.signUp(
-          email: email,
-          password: _password.text,
-          data: {'name': name},
-        );
-        if (!mounted) return;
-        Navigator.pop(
-          context,
-          AuthResult(
-            name: (res.user?.userMetadata?['name'] as String?) ?? name,
-            email: res.user?.email ?? email,
-          ),
-        );
-      } else {
-        final res = await auth.signInWithPassword(
-          email: email,
-          password: _password.text,
-        );
-        if (!mounted) return;
-        Navigator.pop(
-          context,
-          AuthResult(
-            name: (res.user?.userMetadata?['name'] as String?) ?? name,
-            email: res.user?.email ?? email,
-          ),
-        );
-      }
-    } on AuthException catch (e) {
-      if (mounted) setState(() => _error = e.message);
-    } catch (_) {
-      // Allow local demo session when Supabase isn't reachable/configured.
-      if (!mounted) return;
-      Navigator.pop(context, AuthResult(name: name, email: email));
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
+    final rawEmail = _email.text.trim();
+    final email = rawEmail.isEmpty ? 'demo@mosqscape.app' : rawEmail;
+    final rawName = _name.text.trim();
+    final name = rawName.isNotEmpty
+        ? rawName
+        : (rawEmail.contains('@')
+            ? rawEmail.split('@').first
+            : 'Hafiz');
+    Navigator.pop(context, AuthResult(name: name, email: email));
   }
 
   @override
@@ -139,147 +95,108 @@ class _AuthScreenState extends State<AuthScreen> {
               padding: const EdgeInsets.fromLTRB(22, 26, 22, 28),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 440),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _isSignUp
-                            ? l.tr('Create your account', 'Daftar akaun anda')
-                            : l.tr('Welcome back', 'Selamat kembali'),
-                        style: const TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.9,
-                          color: MosqColors.pine,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _isSignUp
+                          ? l.tr('Create your account', 'Daftar akaun anda')
+                          : l.tr('Welcome back', 'Selamat kembali'),
+                      style: const TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.9,
+                        color: MosqColors.pine,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _isSignUp
+                          ? l.tr(
+                              'Save places and sync your preferences.',
+                              'Simpan tempat dan segerakkan pilihan anda.',
+                            )
+                          : l.tr(
+                              'Sign in to access your saved mosques and settings.',
+                              'Log masuk untuk akses masjid simpanan dan tetapan anda.',
+                            ),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        color: MosqColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    if (_isSignUp) ...[
+                      _FieldLabel(l.tr('First name', 'Nama pertama')),
+                      TextField(
+                        controller: _name,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          hintText: 'Hafiz',
+                          prefixIcon: Icon(
+                            Icons.person_outline_rounded,
+                            color: MosqColors.muted,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _isSignUp
-                            ? l.tr(
-                                'Save places and sync your preferences.',
-                                'Simpan tempat dan segerakkan pilihan anda.',
-                              )
-                            : l.tr(
-                                'Sign in to access your saved mosques and settings.',
-                                'Log masuk untuk akses masjid simpanan dan tetapan anda.',
-                              ),
-                        style: const TextStyle(
-                          fontSize: 15,
+                      const SizedBox(height: 16),
+                    ],
+                    _FieldLabel(l.tr('Email', 'E-mel')),
+                    TextField(
+                      controller: _email,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        hintText: 'hafiz@example.com',
+                        prefixIcon: Icon(
+                          Icons.mail_outline_rounded,
                           color: MosqColors.muted,
                         ),
                       ),
-                      const SizedBox(height: 24),
-                      if (_isSignUp) ...[
-                        _FieldLabel(l.tr('First name', 'Nama pertama')),
-                        TextFormField(
-                          controller: _name,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: InputDecoration(
-                            hintText: 'Hafiz',
-                            prefixIcon: const Icon(
-                              Icons.person_outline_rounded,
-                              color: MosqColors.muted,
-                            ),
-                          ),
-                          validator: (v) =>
-                              _isSignUp && (v == null || v.trim().isEmpty)
-                              ? l.tr('Enter your name', 'Masukkan nama anda')
-                              : null,
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                      _FieldLabel(l.tr('Email', 'E-mel')),
-                      TextFormField(
-                        controller: _email,
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(
-                          hintText: 'hafiz@example.com',
-                          prefixIcon: Icon(
-                            Icons.mail_outline_rounded,
-                            color: MosqColors.muted,
-                          ),
-                        ),
-                        validator: (v) =>
-                            v == null || !v.contains('@')
-                            ? l.tr('Enter a valid email', 'Masukkan e-mel sah')
-                            : null,
-                      ),
-                      const SizedBox(height: 16),
-                      _FieldLabel(l.tr('Password', 'Kata laluan')),
-                      TextFormField(
-                        controller: _password,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          hintText: '••••••••••••',
-                          prefixIcon: Icon(
-                            Icons.lock_outline_rounded,
-                            color: MosqColors.muted,
-                          ),
-                        ),
-                        validator: (v) =>
-                            v == null || v.length < 6
-                            ? l.tr(
-                                'Minimum 6 characters',
-                                'Minimum 6 aksara',
-                              )
-                            : null,
-                      ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 14),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: MosqColors.errorBg,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Text(
-                            _error!,
-                            style: const TextStyle(
-                              color: MosqColors.error,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 28),
-                      MosqPillButton(
-                        label: _submitting
-                            ? l.tr('Please wait…', 'Sila tunggu…')
-                            : _isSignUp
-                            ? l.tr('Create account', 'Daftar akaun')
-                            : l.tr('Sign in', 'Log masuk'),
-                        onPressed: _submitting ? null : _submit,
-                      ),
-                      const SizedBox(height: 14),
-                      Center(
-                        child: TextButton(
-                          onPressed: () => setState(() {
-                            _isSignUp = !_isSignUp;
-                            _error = null;
-                          }),
-                          style: TextButton.styleFrom(
-                            foregroundColor: MosqColors.emerald,
-                            textStyle: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          child: Text(
-                            _isSignUp
-                                ? l.tr('Sign in instead', 'Log masuk sahaja')
-                                : l.tr(
-                                    'Create an account instead',
-                                    'Daftar akaun baharu',
-                                  ),
-                          ),
+                    ),
+                    const SizedBox(height: 16),
+                    _FieldLabel(l.tr('Password', 'Kata laluan')),
+                    TextField(
+                      controller: _password,
+                      obscureText: true,
+                      onSubmitted: (_) => _submit(),
+                      decoration: const InputDecoration(
+                        hintText: '••••••••••••',
+                        prefixIcon: Icon(
+                          Icons.lock_outline_rounded,
+                          color: MosqColors.muted,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 28),
+                    MosqPillButton(
+                      label: _isSignUp
+                          ? l.tr('Create account', 'Daftar akaun')
+                          : l.tr('Sign in', 'Log masuk'),
+                      onPressed: _submit,
+                    ),
+                    const SizedBox(height: 14),
+                    Center(
+                      child: TextButton(
+                        onPressed: () =>
+                            setState(() => _isSignUp = !_isSignUp),
+                        style: TextButton.styleFrom(
+                          foregroundColor: MosqColors.emerald,
+                          textStyle: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: Text(
+                          _isSignUp
+                              ? l.tr('Sign in instead', 'Log masuk sahaja')
+                              : l.tr(
+                                  'Create an account instead',
+                                  'Daftar akaun baharu',
+                                ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

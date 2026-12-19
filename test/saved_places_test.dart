@@ -67,6 +67,11 @@ void main() {
       await tap(find.text('Masjid Kristal'));
       await tap(find.text('Save'));
       expect(find.text('Saved'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Taman Tamadun Islam'),
+        260,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tap(find.text('Taman Tamadun Islam'));
       await tap(find.text('Save'));
       expect(find.text('Saved'), findsOneWidget);

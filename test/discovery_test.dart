@@ -104,7 +104,8 @@ void main() {
       await tap(find.text('What can I visit nearby?'));
       expect(find.text('Taman Tamadun Islam'), findsWidgets);
       await tester.enterText(find.byType(TextField).last, 'Halal food');
-      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.send_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Check with JAKIM'), findsOneWidget);
     },

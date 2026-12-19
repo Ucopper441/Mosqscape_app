@@ -381,9 +381,16 @@ class _AdaptiveHomeShellState extends State<_AdaptiveHomeShell> {
                     : CrossAxisAlignment.start,
                 children: [
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const MosqscapeBrandMark(light: true),
-                      const Spacer(),
+                      const Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: MosqscapeBrandMark(light: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       if (_isEasy)
                         Tooltip(
                           message: l.tr('My profile', 'Profil saya'),
@@ -984,15 +991,18 @@ class _AdaptiveHomeShellState extends State<_AdaptiveHomeShell> {
                 size: 22,
               ),
               const SizedBox(width: 8),
-              Text(
-                l.tr('Nearby mosque', 'Masjid berdekatan'),
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                  color: MosqColors.pine,
+              Expanded(
+                child: Text(
+                  l.tr('Nearby mosque', 'Masjid berdekatan'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: MosqColors.pine,
+                  ),
                 ),
               ),
-              const Spacer(),
               TextButton(
                 onPressed: () => setState(() => _showResults = true),
                 style: TextButton.styleFrom(
@@ -1152,61 +1162,57 @@ class _AdaptiveHomeShellState extends State<_AdaptiveHomeShell> {
     AppLocaleController l,
     List<MosqueModel> mosques,
     List<PlaceModel> places,
-  ) => Container(
+  ) => SizedBox(
     height: MediaQuery.sizeOf(context).height * 0.62,
-    decoration: const BoxDecoration(
+    child: Material(
       color: MosqColors.canvas,
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black26,
-          blurRadius: 20,
-          offset: Offset(0, -4),
-        ),
-      ],
-    ),
-    child: SafeArea(
-      top: false,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 12, 6),
-            child: Row(
-              children: [
-                Text(
-                  l.tr('All results', 'Semua hasil'),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: MosqColors.pine,
+      elevation: 16,
+      shadowColor: Colors.black38,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 12, 6),
+              child: Row(
+                children: [
+                  Text(
+                    l.tr('All results', 'Semua hasil'),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: MosqColors.pine,
+                    ),
                   ),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () => setState(() => _showResults = false),
-                  child: Text(l.tr('Compact', 'Padat')),
-                ),
-              ],
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => setState(() => _showResults = false),
+                    child: Text(l.tr('Compact', 'Padat')),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Expanded(
-            child: HomeResults(
-              mosques: mosques,
-              places: places,
-              mosqueTitle: l.tr('Mosques', 'Masjid'),
-              placeTitle: l.tr('Attractions', 'Tarikan'),
-              open: (d) {
-                if (d is MosqueModel) _openMosque(d);
-                if (d is PlaceModel) _openPlace(d);
-              },
-              close: () => setState(() => _showResults = false),
-              matches: (_) => true,
-              loading: p.isCatalogueLoading,
-              error: p.errorMessage,
-              reset: p.resetPreferences,
+            Expanded(
+              child: HomeResults(
+                mosques: mosques,
+                places: places,
+                mosqueTitle: l.tr('Mosques', 'Masjid'),
+                placeTitle: l.tr('Attractions', 'Tarikan'),
+                open: (d) {
+                  if (d is MosqueModel) _openMosque(d);
+                  if (d is PlaceModel) _openPlace(d);
+                },
+                close: () => setState(() => _showResults = false),
+                matches: (_) => true,
+                loading: p.isCatalogueLoading,
+                error: p.errorMessage,
+                reset: p.resetPreferences,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );

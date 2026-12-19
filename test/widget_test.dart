@@ -33,7 +33,15 @@ void main() {
     await tap(find.textContaining('View all (').last);
     expect(find.text('Taman Tamadun Islam'), findsOneWidget);
     await tap(find.byTooltip('Back to results'));
+    final verticalScroll = find.byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    );
     for (final category in ['Food', 'Events']) {
+      await tester.scrollUntilVisible(
+        find.text(category),
+        240,
+        scrollable: verticalScroll.first,
+      );
       await tap(find.text(category));
       expect(find.byTooltip('Refresh'), findsOneWidget);
       await tap(find.byTooltip('Back to results'));

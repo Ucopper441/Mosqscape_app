@@ -116,7 +116,8 @@ class _AskMosqscapeScreenState extends State<AskMosqscapeScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _sending = true);
     try {
-      await _guide.answer(
+      final anchor = _guide.mosque ?? widget.mosque;
+      final reply = await _guide.answer(
         trimmed,
         mosques: widget.mosques,
         attractions: widget.attractions,
@@ -124,6 +125,9 @@ class _AskMosqscapeScreenState extends State<AskMosqscapeScreen> {
         foods: PlaceService().fetchAllFoods,
         locate: widget.locate,
       );
+      if (mounted) {
+        _guide.history.add((question: trimmed, reply: reply, anchor: anchor));
+      }
     } finally {
       if (mounted) {
         setState(() => _sending = false);
@@ -573,6 +577,7 @@ class _AskMosqscapeScreenState extends State<AskMosqscapeScreen> {
             child: TextField(
               controller: _text,
               textInputAction: TextInputAction.send,
+              onChanged: (_) => setState(() {}),
               onSubmitted: _ask,
               decoration: InputDecoration(
                 border: InputBorder.none,
@@ -635,8 +640,8 @@ class _PromptCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       onTap: onTap,
       child: Container(
-        height: 84,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        constraints: const BoxConstraints(minHeight: 84),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: MosqColors.border),
