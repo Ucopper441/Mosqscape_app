@@ -53,7 +53,7 @@ void main() {
       );
     },
   );
-  testWidgets('Complete onboarding, change profile and restore the saved map', (
+  testWidgets('Complete onboarding, change profile and restore the saved home', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -67,39 +67,34 @@ void main() {
     }
 
     await tester.pumpWidget(const MyApp());
-    await tap('Start exploring');
-    await tester.enterText(find.byType(TextField), 'Aina');
-    await tap('18–29');
+    await tap('Continue as guest');
+    await tap('18–24');
     await tap('Continue');
-    await tap('Waterfront');
+    await tap('Mountains');
     await tap('Continue');
-    expect(find.textContaining('Currently Explorer'), findsOneWidget);
-    await tap('Open my map');
-    expect(find.text('A'), findsOneWidget);
-    expect(find.text('Waterfront'), findsOneWidget);
+    expect(find.textContaining('Immersive is our suggestion'), findsOneWidget);
+    await tap('Continue');
+    await tap('Choose a location');
+    await tap('Sabah');
+    await tap('Explore Sabah');
+    expect(find.text('Mount'), findsOneWidget);
+    expect(find.text('Kinabalu'), findsOneWidget);
     await tester.tap(find.byTooltip('My profile'));
     await tester.pumpAndSettle();
-    await tap('60+');
-    await tap('Nature');
-    await tester.scrollUntilVisible(
-      find.text('Comfort'),
-      240,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tap('Comfort');
+    await tap('Display mode');
+    await tap('Easy');
+    await tap('Save display mode');
     await tap('Save changes');
-    expect(find.text('Waterfront'), findsNothing);
+    expect(find.text('Speak to search'), findsOneWidget);
     final profile = await TravellerProfile.load();
-    expect(profile?.name, 'Aina');
-    expect(profile?.age, AgeGroup.senior);
-    expect(profile?.interests, {Interest.coast, Interest.outdoors});
+    expect(profile?.age, AgeGroup.youngAdult);
+    expect(profile?.interests, {Interest.outdoors});
     expect(profile?.mode, DisplayMode.comfort);
+    expect(profile?.location, 'Sabah');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(MyApp(profile: profile));
     await tester.pumpAndSettle();
     expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.text('Start exploring'), findsNothing);
-    await tap('View results');
-    expect(find.text('Mosques'), findsOneWidget);
+    expect(find.text('Speak to search'), findsOneWidget);
   });
 }

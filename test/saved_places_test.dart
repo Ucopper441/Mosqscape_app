@@ -62,7 +62,8 @@ void main() {
       const app = MyApp(profile: TravellerProfile(name: 'Aina'));
       await tester.pumpWidget(app);
       await tester.pumpAndSettle();
-      await tap(find.text('View results'));
+      await tap(find.text('Explore map'));
+      await tap(find.text('View all'));
       await tap(find.text('Masjid Kristal'));
       await tap(find.text('Save'));
       expect(find.text('Saved'), findsOneWidget);
@@ -78,8 +79,7 @@ void main() {
       await tap(find.text('Saved places'));
       await tap(find.byTooltip('Directions to Masjid Kristal'));
       expect(find.text('Open Google Maps'), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      await tap(find.byTooltip('Back'));
       expect(
         tester.getTopLeft(find.text('Masjid Kristal')).dy,
         lessThan(tester.getTopLeft(find.text('Taman Tamadun Islam')).dy),
@@ -90,8 +90,7 @@ void main() {
       expect(find.text('Masjid Kristal'), findsNothing);
       await tap(find.text('Taman Tamadun Islam'));
       expect(find.text('Saved'), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      await tap(find.byTooltip('Back'));
       await tap(find.byTooltip('Remove from saved places'));
       expect(find.text('No saved attractions yet'), findsOneWidget);
       await tap(find.text('Undo'));

@@ -104,7 +104,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tap(tester, find.text('Directions'));
+    await tap(tester, find.text('Get directions'));
     expect(find.text('Masjid Kristal'), findsOneWidget);
     expect(find.text('Waze'), findsOneWidget);
     await tap(tester, find.text('Walk'));

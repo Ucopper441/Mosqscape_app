@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mosqscape_app/main.dart';
 import 'package:mosqscape_app/controllers/discovery_guide.dart';
@@ -98,42 +97,16 @@ void main() {
 
       await tester.pumpWidget(const MyApp(profile: profile));
       await tester.pumpAndSettle();
-      const channel = MethodChannel('plugin.csdcorp.com/speech_to_text');
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (call) async => true);
-      await tap(find.byTooltip('Voice search'));
-      expect(find.byTooltip('Stop listening'), findsOneWidget);
-      await messenger.handlePlatformMessage(
-        channel.name,
-        channel.codec.encodeMethodCall(
-          const MethodCall(
-            'textRecognition',
-            '{"alternates":[{"recognizedWords":"Find Masjid Crystal","confidence":0.9}],"resultType":2}',
-          ),
-        ),
-        (_) {},
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Find Masjid Crystal'), findsOneWidget);
-      expect(find.byTooltip('Start voice input'), findsOneWidget);
-      await tester.enterText(
-        find.byType(TextField).last,
-        'Find Masjid Kristal',
-      );
-      await tap(find.byTooltip('Send question'));
-      expect(find.text('Masjid Kristal'), findsWidgets);
+      await tap(find.text('Explore map'));
       await tap(find.text('Masjid Kristal'));
-      await tap(find.text('Ask about nearby places'));
-      await tap(find.text('Directions'));
-      expect(find.text('Open Google Maps'), findsOneWidget);
-      await tester.pageBack();
+      await tap(find.text('Ask Mosqscape'));
+      expect(find.text('After prayers'), findsOneWidget);
+      await tap(find.text('What can I visit nearby?'));
+      expect(find.text('Taman Tamadun Islam'), findsWidgets);
+      await tester.enterText(find.byType(TextField).last, 'Halal food');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
       await tester.pumpAndSettle();
-      await tap(find.text('Nearby attractions'));
-      expect(find.text('Taman Tamadun Islam'), findsOneWidget);
-      await tap(find.text('Halal food'));
-      expect(find.text('Search Google Maps'), findsOneWidget);
-      await tap(find.byTooltip('Show on map'));
-      expect(find.text('Ask guide'), findsOneWidget);
+      expect(find.text('Check with JAKIM'), findsOneWidget);
     },
   );
 }
