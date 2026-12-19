@@ -18,10 +18,10 @@ class UiPreferenceController extends ChangeNotifier {
     PlaceService? placeService,
     VoiceAiAgentService? aiService,
     AiTtsService? ttsService,
-  })  : _mosqueService = mosqueService ?? MosqueService(),
-        _placeService = placeService ?? PlaceService(),
-        _aiService = aiService ?? VoiceAiAgentService(),
-        _ttsService = ttsService ?? AiTtsService() {
+  }) : _mosqueService = mosqueService ?? MosqueService(),
+       _placeService = placeService ?? PlaceService(),
+       _aiService = aiService ?? VoiceAiAgentService(),
+       _ttsService = ttsService ?? AiTtsService() {
     _ttsService.speakingNotifier.addListener(_onTtsStateChanged);
   }
 
@@ -33,13 +33,17 @@ class UiPreferenceController extends ChangeNotifier {
   final PlaceService _placeService;
   final VoiceAiAgentService _aiService;
   final AiTtsService _ttsService;
-  final AudioRecorder _recorder = AudioRecorder();
+  AudioRecorder? _audio;
+  AudioRecorder get _recorder => _audio ??= AudioRecorder();
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 
   List<MosqueModel> _allMosques = const [];
   List<PlaceModel> _allAttractions = const [];
-  List<MosqueModel> _nearby5kmMosques = const [];
-  List<PlaceModel> _nearby5kmAttractions = const [];
-
   bool _isCatalogueLoading = false;
   bool _isSpeakingGreeting = false;
   bool _isRecording = false;
@@ -51,12 +55,8 @@ class UiPreferenceController extends ChangeNotifier {
   double? _userLng;
   String? _locationLabel;
 
-  /// Distances (metres) from the phone to destinations, computed locally by the
-  /// "at my current location" feature. Keyed by destination id.
-  final Map<String, double> _proximityDistances = {};
-
   static final RegExp _currentLocationPattern = RegExp(
-    r"\b(at|from|near|around)?\s*(my|the)?\s*(current|present)\s+location\b|\bwhere i am\b|\bright here\b",
+    r"\b(current location|present location|where i am|right here|near me|nearby|lokasi saya|dekat sini)\b",
     caseSensitive: false,
   );
 
@@ -68,9 +68,7 @@ class UiPreferenceController extends ChangeNotifier {
   String? _manualStateFilter;
   String? _errorMessage;
 
-  void Function(int tabIndex)? onRequestTabChange;
   void Function(DestinationModel destination)? onRequestOpenDestination;
-  VoidCallback? onAutoCloseAiSheet;
 
   bool get isCatalogueLoading => _isCatalogueLoading;
   bool get isSpeakingGreeting => _isSpeakingGreeting;
@@ -94,7 +92,7 @@ class UiPreferenceController extends ChangeNotifier {
   String get mosqueSectionTitle {
     if (_activeDecision != null) return _activeDecision!.mosqueSectionTitle;
     if (_manualStateFilter != null) return 'Masjids in $_manualStateFilter';
-    return 'Mosque Near You';
+    return 'Mosques';
   }
 
   String get placeSectionTitle {
@@ -102,48 +100,27 @@ class UiPreferenceController extends ChangeNotifier {
     if (_manualStateFilter != null) {
       return 'Attractions in $_manualStateFilter';
     }
-    return 'Places To Go Near the Mosque';
+    return 'Attractions';
   }
+
+  bool get usingBundledCatalogue =>
+      _mosqueService.usingBundledMosques || _placeService.usingBundledPlaces;
 
   List<MosqueModel> get allMosques => _allMosques;
   List<PlaceModel> get allAttractions => _allAttractions;
 
-  /// Resolves the single #1 Top Choice selected by the AI Agent.
+  /// The AI may rank within a category, but a matching mosque always leads.
   DestinationModel? get topChoiceDestination {
     final decision = _activeDecision;
     if (decision == null) return null;
-
     final mosques = visibleMosques;
-    final places = visibleAttractions;
-
-    DestinationModel? findById(String? rawId) {
-      if (rawId == null || rawId.isEmpty) return null;
-      for (final m in mosques) {
-        if (m.id.toString() == rawId) return m;
+    final candidates = mosques.isNotEmpty ? mosques : visibleAttractions;
+    for (final id in [decision.topChoiceId, ...decision.highlightedIds]) {
+      for (final item in candidates) {
+        if (item.id.toString() == id) return item;
       }
-      for (final p in places) {
-        if (p.id.toString() == rawId) return p;
-      }
-      for (final m in _allMosques) {
-        if (m.id.toString() == rawId) return m;
-      }
-      for (final p in _allAttractions) {
-        if (p.id.toString() == rawId) return p;
-      }
-      return null;
     }
-
-    final explicit = findById(decision.topChoiceId);
-    if (explicit != null) return explicit;
-
-    for (final hid in decision.highlightedIds) {
-      final highlighted = findById(hid);
-      if (highlighted != null) return highlighted;
-    }
-
-    if (mosques.isNotEmpty) return mosques.first;
-    if (places.isNotEmpty) return places.first;
-    return null;
+    return candidates.firstOrNull;
   }
 
   /// Companion recommendations paired with the Top Choice (e.g., nearby attractions
@@ -172,103 +149,62 @@ class UiPreferenceController extends ChangeNotifier {
             .toList();
         if (parent.isNotEmpty) return parent;
       }
-      return visibleMosques
-          .where((m) => m.state == top.state)
-          .take(1)
-          .toList();
+      return visibleMosques.where((m) => m.state == top.state).take(1).toList();
     }
     return const [];
   }
 
-  List<MosqueModel> get visibleMosques {
-    final distanceById = {
-      for (final m in _nearby5kmMosques) m.id.toString(): m.distanceMeters,
-    };
-
-    List<MosqueModel> enrich(Iterable<MosqueModel> list) => list
-        .map((m) => _proximityDistances.containsKey(m.id.toString())
-            ? _withMosqueDistance(m, _proximityDistances[m.id.toString()])
-            : distanceById.containsKey(m.id.toString())
-                ? _withMosqueDistance(m, distanceById[m.id.toString()])
-                : _withMosqueDistance(m, _localDistance(m)))
-        .toList();
-
+  List<T> _visible<T extends DestinationModel>(
+    List<T> items,
+    List<String> ids,
+  ) {
     final decision = _activeDecision;
-    if (decision != null && decision.mosqueIds.isNotEmpty) {
-      final byId = {for (final m in _allMosques) m.id.toString(): m};
-      final ordered = <MosqueModel>[];
-      for (final id in decision.mosqueIds) {
-        final match = byId[id];
-        if (match != null) ordered.add(match);
-      }
-      if (ordered.isNotEmpty) return enrich(ordered);
-    }
-
-    if (decision?.selectedState != null) {
-      final filtered = _allMosques.where(
-        (m) => m.state?.toLowerCase() == decision!.selectedState!.toLowerCase(),
-      );
-      if (filtered.isNotEmpty) return enrich(filtered);
-    }
-
-    if (_manualStateFilter != null) {
-      return enrich(
-        _allMosques.where(
-          (m) => m.state?.toLowerCase() == _manualStateFilter!.toLowerCase(),
-        ),
+    final state = decision?.selectedState ?? _manualStateFilter;
+    Iterable<T> matches = items;
+    if (state != null) {
+      matches = matches.where(
+        (d) => d.state?.toLowerCase() == state.toLowerCase(),
       );
     }
-
-    return enrich(_allMosques);
+    if (decision?.useCurrentLocation == true) {
+      return _ranked(matches).take(5).toList();
+    }
+    if (decision?.useNearby5km == true) {
+      matches = _nearby(matches);
+    }
+    final byId = {for (final d in matches) d.id.toString(): d};
+    final ordered = ids.toSet().map((id) => byId[id]).whereType<T>().toList();
+    return ordered.isEmpty ? matches.toList() : ordered;
   }
 
-  List<PlaceModel> get visibleAttractions {
-    final distanceById = {
-      for (final a in _nearby5kmAttractions) a.id.toString(): a.distanceMeters,
-    };
+  List<MosqueModel> get visibleMosques => _visible(
+    _allMosques,
+    _activeDecision?.mosqueIds ?? const [],
+  ).map((m) => _withMosqueDistance(m, _localDistance(m))).toList();
 
-    List<PlaceModel> enrich(Iterable<PlaceModel> list) => list
-        .map((a) => _proximityDistances.containsKey(a.id.toString())
-            ? _withPlaceDistance(a, _proximityDistances[a.id.toString()])
-            : distanceById.containsKey(a.id.toString())
-                ? _withPlaceDistance(a, distanceById[a.id.toString()])
-                : _withPlaceDistance(a, _localDistance(a)))
-        .toList();
+  List<PlaceModel> get visibleAttractions => _visible(
+    _allAttractions,
+    _activeDecision?.attractionIds ?? const [],
+  ).map((a) => _withPlaceDistance(a, _localDistance(a))).toList();
 
-    final decision = _activeDecision;
-    if (decision != null && decision.attractionIds.isNotEmpty) {
-      final byId = {for (final a in _allAttractions) a.id.toString(): a};
-      final ordered = <PlaceModel>[];
-      for (final id in decision.attractionIds) {
-        final match = byId[id];
-        if (match != null) ordered.add(match);
-      }
-      if (ordered.isNotEmpty) return enrich(ordered);
-    }
-
-    if (decision?.selectedState != null) {
-      final filtered = _allAttractions.where(
-        (a) => a.state?.toLowerCase() == decision!.selectedState!.toLowerCase(),
-      );
-      if (filtered.isNotEmpty) return enrich(filtered);
-    }
-
-    if (_manualStateFilter != null) {
-      return enrich(
-        _allAttractions.where(
-          (a) => a.state?.toLowerCase() == _manualStateFilter!.toLowerCase(),
-        ),
-      );
-    }
-
-    return enrich(_allAttractions);
+  List<T> _ranked<T extends DestinationModel>(Iterable<T> items) {
+    final distances = {for (final item in items) item: _localDistance(item)};
+    final result = items.where((d) => distances[d] != null).toList();
+    result.sort((a, b) => distances[a]!.compareTo(distances[b]!));
+    return result;
   }
+
+  List<T> _nearby<T extends DestinationModel>(Iterable<T> items) =>
+      _ranked(items).where((d) => _localDistance(d)! <= 5000).toList();
 
   /// Straight-line distance (metres) from the phone to [d], when both the
   /// user's location and the destination's coordinates are known.
   double? _localDistance(DestinationModel d) {
     final lat = _userLat, lng = _userLng;
-    if (lat == null || lng == null || d.latitude == null || d.longitude == null) {
+    if (lat == null ||
+        lng == null ||
+        d.latitude == null ||
+        d.longitude == null) {
       return null;
     }
     return Geolocator.distanceBetween(lat, lng, d.latitude!, d.longitude!);
@@ -276,18 +212,10 @@ class UiPreferenceController extends ChangeNotifier {
 
   /// Returns [d] with its distance from the user filled in (for detail pages).
   DestinationModel withDistance(DestinationModel d) {
-    final dist = _proximityDistances[d.id.toString()] ?? _localDistance(d);
+    final dist = _localDistance(d);
     if (d is MosqueModel) return _withMosqueDistance(d, dist);
     if (d is PlaceModel) return _withPlaceDistance(d, dist);
     return d;
-  }
-
-  /// Quietly tries to get the phone location so distances can be shown.
-  Future<void> _ensureLocation() async {
-    if (_userLat != null) return;
-    final previousError = _errorMessage;
-    await detectDeviceGps();
-    if (_userLat == null) _errorMessage = previousError;
   }
 
   String? badgeFor(dynamic id) {
@@ -357,9 +285,13 @@ class UiPreferenceController extends ChangeNotifier {
     // Strip parenthetical aliases when speaking so TTS sounds natural
     final cleanName = top.name.replaceAll(RegExp(r'\s*\([^)]*\)'), '').trim();
     final spokenName = cleanName.isNotEmpty ? cleanName : top.name;
-    final locationPart =
-        (top.state != null && top.state!.isNotEmpty) ? ' in ${top.state}' : '';
+    final locationPart = (top.state != null && top.state!.isNotEmpty)
+        ? ' in ${top.state}'
+        : '';
 
+    if (decision?.topChoiceId != top.id.toString()) {
+      return 'Your top choice is $spokenName$locationPart.';
+    }
     if (msg.isNotEmpty &&
         msg.toLowerCase().contains(spokenName.toLowerCase())) {
       return msg;
@@ -405,7 +337,8 @@ class UiPreferenceController extends ChangeNotifier {
         throw Exception('Location permission denied.');
       }
       final pos = await Geolocator.getCurrentPosition();
-      final inMalaysia = pos.latitude >= 0.8 &&
+      final inMalaysia =
+          pos.latitude >= 0.8 &&
           pos.latitude <= 7.5 &&
           pos.longitude >= 99.5 &&
           pos.longitude <= 119.5;
@@ -440,28 +373,11 @@ class UiPreferenceController extends ChangeNotifier {
     }
   }
 
-  Future<void> _applyCoordinates(
-    double lat,
-    double lng,
-    String label,
-  ) async {
+  Future<void> _applyCoordinates(double lat, double lng, String label) async {
     _userLat = lat;
     _userLng = lng;
     _locationLabel = label;
-    final results = await Future.wait([
-      _mosqueService.fetchNearbyMosques(
-        latitude: lat,
-        longitude: lng,
-        radiusMeters: 5000,
-      ),
-      _placeService.fetchNearbyAttractions(
-        latitude: lat,
-        longitude: lng,
-        radiusMeters: 5000,
-      ),
-    ]);
-    _nearby5kmMosques = results[0] as List<MosqueModel>;
-    _nearby5kmAttractions = results[1] as List<PlaceModel>;
+    if (_activeDecision?.useCurrentLocation == true) _activeDecision = null;
   }
 
   Future<void> startVoiceRecording() async {
@@ -503,20 +419,12 @@ class UiPreferenceController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _closeAiUiAndShowMainPage() {
-    onAutoCloseAiSheet?.call();
-    onRequestTabChange?.call(1);
-  }
-
   Future<void> stopVoiceRecordingAndSend() async {
     if (!_isRecording) return;
     _isRecording = false;
     _isAnalyzing = true;
     _errorMessage = null;
     notifyListeners();
-
-    // Auto-close the AI modal sheet and jump to the main page immediately
-    _closeAiUiAndShowMainPage();
 
     try {
       final recordedPath = await _recorder.stop();
@@ -568,8 +476,6 @@ class UiPreferenceController extends ChangeNotifier {
       _isAnalyzing = true;
       notifyListeners();
 
-      // Auto-close the AI modal sheet and switch to the main page once voice file is received
-      _closeAiUiAndShowMainPage();
       _ttsService.speak('Listening to your recording.');
 
       Uint8List? bytes = file.bytes;
@@ -600,8 +506,6 @@ class UiPreferenceController extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
 
-    // Auto-close the AI modal sheet and switch to the main page
-    _closeAiUiAndShowMainPage();
     _ttsService.speak(_pendingPromptAck(trimmed));
 
     try {
@@ -618,59 +522,26 @@ class UiPreferenceController extends ChangeNotifier {
     }
   }
 
-  /// Handles "... at my current location": reads the phone's GPS, finds the
-  /// nearest masjids and tourist attractions, and promotes whichever is closest
-  /// as the Top Choice.
   Future<void> _runCurrentLocationLookup() async {
-    if (_allMosques.isEmpty && _allAttractions.isEmpty) {
-      await loadCatalogue();
-    }
+    if (_allMosques.isEmpty && _allAttractions.isEmpty) await loadCatalogue();
     await detectDeviceGps();
-    final lat = _userLat;
-    final lng = _userLng;
-    if (lat == null || lng == null) {
-      _errorMessage ??= 'Could not read your current location.';
-      return;
-    }
+    if (_errorMessage != null || _disposed) return;
+    rankFromLocation();
+  }
 
-    double? dist(DestinationModel d) {
-      if (d.latitude == null || d.longitude == null) return null;
-      return Geolocator.distanceBetween(lat, lng, d.latitude!, d.longitude!);
-    }
-
-    List<MapEntry<T, double>> rank<T extends DestinationModel>(List<T> items) {
-      final out = <MapEntry<T, double>>[];
-      for (final item in items) {
-        final d = dist(item);
-        if (d != null) out.add(MapEntry(item, d));
-      }
-      out.sort((a, b) => a.value.compareTo(b.value));
-      return out.take(5).toList();
-    }
-
-    final mosques = rank(_allMosques);
-    final places = rank(_allAttractions);
+  /// Also supports an explicitly selected location without invoking device GPS.
+  void rankFromLocation() {
+    final mosques = _ranked(_allMosques).take(5).toList();
+    final places = _ranked(_allAttractions).take(5).toList();
     if (mosques.isEmpty && places.isEmpty) {
-      _errorMessage = 'No masjids or attractions with coordinates were found.';
+      _errorMessage = 'No mosques or attractions with coordinates were found.';
+      notifyListeners();
       return;
     }
-
-    _proximityDistances
-      ..clear()
-      ..addEntries(mosques.map((e) => MapEntry(e.key.id.toString(), e.value)))
-      ..addEntries(places.map((e) => MapEntry(e.key.id.toString(), e.value)));
-
-    final DestinationModel top;
-    final double topDist;
-    if (places.isEmpty ||
-        (mosques.isNotEmpty && mosques.first.value <= places.first.value)) {
-      top = mosques.first.key;
-      topDist = mosques.first.value;
-    } else {
-      top = places.first.key;
-      topDist = places.first.value;
-    }
-
+    final DestinationModel top = mosques.isNotEmpty
+        ? mosques.first
+        : places.first;
+    final topDist = _localDistance(top);
     final kind = top is MosqueModel ? 'masjid' : 'tourist attraction';
     final distLabel = formatDistance(topDist) ?? '';
     final message =
@@ -678,23 +549,21 @@ class UiPreferenceController extends ChangeNotifier {
 
     _activeDecision = AiUiDecision(
       transcript: 'at my current location',
+      useCurrentLocation: true,
       assistantMessage: message,
       preferenceSummary: 'Nearest places to current location',
       topChoiceId: top.id.toString(),
       topChoiceReason: 'Closest to you ($distLabel away)',
       mosqueSectionTitle: 'Nearest Masjids To You',
       placeSectionTitle: 'Nearest Attractions To You',
-      mosqueIds: mosques.map((e) => e.key.id.toString()).toList(),
-      attractionIds: places.map((e) => e.key.id.toString()).toList(),
+      mosqueIds: mosques.map((e) => e.id.toString()).toList(),
+      attractionIds: places.map((e) => e.id.toString()).toList(),
       highlightedIds: [top.id.toString()],
-      cardBadges: {
-        top.id.toString(): 'Closest',
-      },
+      cardBadges: {top.id.toString(): 'Closest'},
     );
     _manualStateFilter = null;
     notifyListeners();
 
-    onRequestTabChange?.call(1);
     Future<void>.delayed(const Duration(milliseconds: 320), () {
       _ttsService.speak(message);
     });
@@ -714,13 +583,15 @@ class UiPreferenceController extends ChangeNotifier {
       shown.insert(0, top);
     }
     return shown
-        .map((d) => {
-              'id': d.id.toString(),
-              'name': d.name,
-              'type': d is MosqueModel ? 'masjid' : 'attraction',
-              'distance_m': d.distanceMeters,
-              'is_top_choice': d.id.toString() == topId,
-            })
+        .map(
+          (d) => {
+            'id': d.id.toString(),
+            'name': d.name,
+            'type': d is MosqueModel ? 'masjid' : 'attraction',
+            'distance_m': d.distanceMeters,
+            'is_top_choice': d.id.toString() == topId,
+          },
+        )
         .toList();
   }
 
@@ -759,16 +630,18 @@ class UiPreferenceController extends ChangeNotifier {
       await loadCatalogue();
     }
 
-    await _ensureLocation();
-
     final decision = await _aiService.analyzePreferences(
       audioBytes: audioBytes,
       audioMimeType: audioMimeType,
       textPrompt: textPrompt,
       allMosques: _allMosques,
       allAttractions: _allAttractions,
-      nearby5kmMosques: _nearby5kmMosques,
-      nearby5kmAttractions: _nearby5kmAttractions,
+      nearby5kmMosques: _nearby(
+        _allMosques,
+      ).map((m) => _withMosqueDistance(m, _localDistance(m))).toList(),
+      nearby5kmAttractions: _nearby(
+        _allAttractions,
+      ).map((a) => _withPlaceDistance(a, _localDistance(a))).toList(),
       userLat: _userLat,
       userLng: _userLng,
       locationLabel: _locationLabel,
@@ -781,29 +654,27 @@ class UiPreferenceController extends ChangeNotifier {
       return;
     }
 
-    _proximityDistances.clear();
+    if (decision.openDestinationId != null) {
+      final id = decision.openDestinationId;
+      if (_previouslyShownPlaces().any((d) => d['id'] == id)) {
+        _handleNavigationDirectives(decision);
+      }
+      return;
+    }
     _activeDecision = decision;
     _manualStateFilter = null;
+    final top = topChoiceDestination;
+    if (top is MosqueModel &&
+        (decision.topChoiceId != top.id.toString() ||
+            decision.mosqueIds.firstOrNull != top.id.toString())) {
+      _activeDecision = decision.withMosqueFirst(
+        top.id.toString(),
+        spokenPlaceAnnouncement,
+      );
+    }
     notifyListeners();
 
-    // Ensure main page displays the Top Choice
-    onRequestTabChange?.call(1);
-    _handleNavigationDirectives(decision);
-
-    // Let the Top Choice card transition begin smoothly, then speak the place name & reason out loud
-    // Echo back what the user asked for when they requested place details.
-    final openId = decision.openDestinationId;
-    String? detailAnnouncement;
-    if (openId != null && openId.isNotEmpty && openId != 'null') {
-      for (final d in [..._allMosques, ..._allAttractions]) {
-        if (d.id.toString() == openId) {
-          detailAnnouncement = 'Finding details about ${_cleanName(d.name)}.';
-          break;
-        }
-      }
-    }
-
-    final announcement = detailAnnouncement ?? spokenPlaceAnnouncement;
+    final announcement = spokenPlaceAnnouncement;
     if (announcement.isNotEmpty) {
       Future<void>.delayed(const Duration(milliseconds: 320), () {
         _ttsService.speak(announcement);
@@ -833,47 +704,48 @@ class UiPreferenceController extends ChangeNotifier {
   }
 
   MosqueModel _withMosqueDistance(MosqueModel m, double? dist) => MosqueModel(
-        id: m.id,
-        name: m.name,
-        description: m.description,
-        imageUrl: m.imageUrl,
-        city: m.city,
-        state: m.state,
-        latitude: m.latitude,
-        longitude: m.longitude,
-        rating: m.rating,
-        distanceMeters: dist ?? m.distanceMeters,
-        address: m.address,
-        phone: m.phone,
-        email: m.email,
-        website: m.website,
-        capacity: m.capacity,
-        yearBuilt: m.yearBuilt,
-        architecture: m.architecture,
-        uniqueness: m.uniqueness,
-        imageUrls: m.imageUrls,
-      );
+    id: m.id,
+    name: m.name,
+    description: m.description,
+    imageUrl: m.imageUrl,
+    city: m.city,
+    state: m.state,
+    latitude: m.latitude,
+    longitude: m.longitude,
+    rating: m.rating,
+    distanceMeters: dist ?? m.distanceMeters,
+    address: m.address,
+    phone: m.phone,
+    email: m.email,
+    website: m.website,
+    capacity: m.capacity,
+    yearBuilt: m.yearBuilt,
+    architecture: m.architecture,
+    uniqueness: m.uniqueness,
+    imageUrls: m.imageUrls,
+  );
 
   PlaceModel _withPlaceDistance(PlaceModel a, double? dist) => PlaceModel(
-        id: a.id,
-        name: a.name,
-        mosqueId: a.mosqueId,
-        category: a.category,
-        description: a.description,
-        imageUrl: a.imageUrl,
-        city: a.city,
-        state: a.state,
-        latitude: a.latitude,
-        longitude: a.longitude,
-        rating: a.rating,
-        distanceMeters: dist ?? a.distanceMeters,
-      );
+    id: a.id,
+    name: a.name,
+    mosqueId: a.mosqueId,
+    category: a.category,
+    description: a.description,
+    imageUrl: a.imageUrl,
+    city: a.city,
+    state: a.state,
+    latitude: a.latitude,
+    longitude: a.longitude,
+    rating: a.rating,
+    distanceMeters: dist ?? a.distanceMeters,
+  );
 
   @override
   void dispose() {
+    _disposed = true;
     _ttsService.speakingNotifier.removeListener(_onTtsStateChanged);
     _ttsService.dispose();
-    _recorder.dispose();
+    _audio?.dispose();
     super.dispose();
   }
 }

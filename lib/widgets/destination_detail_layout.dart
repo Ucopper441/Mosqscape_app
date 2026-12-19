@@ -1,9 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import 'bookmark_button.dart';
+import 'destination_cover.dart';
 import 'package:flutter/material.dart';
 
 import '../controllers/ui_preference_controller.dart';
 import '../models/destination_model.dart';
-import 'app_brand_header.dart';
 
 class DestinationDetailLayout extends StatelessWidget {
   const DestinationDetailLayout({
@@ -11,17 +11,15 @@ class DestinationDetailLayout extends StatelessWidget {
     required this.destination,
     required this.typeLabel,
     this.imageUrls = const [],
-    this.distanceLabel,
     this.relatedSection,
     this.detailsSection,
-    this.actionLabel = 'View on map',
+    this.actionLabel = 'Directions',
     this.onAction,
   });
 
   final DestinationModel destination;
   final String typeLabel;
   final List<String> imageUrls;
-  final String? distanceLabel;
   final Widget? relatedSection;
   final Widget? detailsSection;
   final String actionLabel;
@@ -29,96 +27,165 @@ class DestinationDetailLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const green = Color(0xff094f45);
+    final location = [
+      destination.city,
+      destination.state,
+    ].whereType<String>().where((s) => s.trim().isNotEmpty).toSet().join(', ');
+    final subtitle = [
+      location.isEmpty ? 'Malaysia' : location,
+      if (destination.distanceMeters != null)
+        '${UiPreferenceController.formatDistance(destination.distanceMeters)} away',
+    ].join(' · ');
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xfffcfaf5),
       body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const AppBrandHeader(title: 'Mosqscape'),
-                    _ImageHeader(destination: destination, imageUrls: imageUrls),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 780),
+            child: Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _ImageHeader(
+                          destination: destination,
+                          imageUrls: imageUrls,
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 22, 20, 24),
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(destination.name,
-                                        style: const TextStyle(
-                                            fontSize: 22,
-                                            fontWeight: FontWeight.w800,
-                                            color: Color(0xFF173C27))),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      [
-                                        distanceLabel ??
-                                            destination.city ??
-                                            'Terengganu',
-                                        if (destination.distanceMeters != null)
-                                          '${UiPreferenceController.formatDistance(destination.distanceMeters)} away',
-                                      ].join(' · '),
-                                      style: const TextStyle(
-                                          color: Color(0xFF66806E),
-                                          fontWeight: FontWeight.w600),
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
                                     ),
-                                  ],
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xffdfefe5),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      typeLabel.toUpperCase(),
+                                      style: const TextStyle(
+                                        color: green,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 1.2,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ),
+                                  if (destination.rating != null)
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.star_rounded,
+                                          color: Color(0xffb7771c),
+                                          size: 21,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          destination.rating!.toStringAsFixed(
+                                            1,
+                                          ),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            color: green,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                destination.name,
+                                style: const TextStyle(
+                                  fontSize: 27,
+                                  height: 1.14,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -.6,
+                                  color: green,
                                 ),
                               ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.location_on_outlined,
+                                    size: 19,
+                                    color: green,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Expanded(
+                                    child: Text(
+                                      subtitle,
+                                      style: const TextStyle(
+                                        color: Color(0xff526961),
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (destination.description?.trim().isNotEmpty ==
+                                  true) ...[
+                                const SizedBox(height: 18),
+                                Text(
+                                  destination.description!.trim(),
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    height: 1.55,
+                                    color: Color(0xff324e45),
+                                  ),
+                                ),
+                              ],
+                              if (detailsSection != null) ...[
+                                const SizedBox(height: 22),
+                                detailsSection!,
+                              ],
+                              if (relatedSection != null) ...[
+                                const SizedBox(height: 24),
+                                relatedSection!,
+                              ],
                             ],
                           ),
-                          if (detailsSection != null) ...[
-                            const SizedBox(height: 20),
-                            detailsSection!,
-                          ],
-                          if (destination.rating != null) ...[
-                            const SizedBox(height: 20),
-                            const Text('Google rating',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF274A33))),
-                            const SizedBox(height: 7),
-                            _RatingStars(rating: destination.rating!),
-                          ],
-                          if (relatedSection != null) ...[
-                            const SizedBox(height: 28),
-                            relatedSection!,
-                          ],
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: SizedBox(
-                height: 48,
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: onAction,
-                  icon: const Icon(Icons.directions_outlined),
-                  label: Text(actionLabel),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF356246),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
                   ),
                 ),
-              ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+                  child: FilledButton.icon(
+                    onPressed: onAction,
+                    icon: const Icon(Icons.directions_outlined),
+                    label: Text(
+                      actionLabel,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: green,
+                      minimumSize: const Size(double.infinity, 54),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -143,60 +210,56 @@ class _ImageHeaderState extends State<_ImageHeader> {
     final imagePaths = widget.imageUrls.isNotEmpty
         ? widget.imageUrls
         : widget.destination.imageUrl?.trim().isNotEmpty == true
-            ? [widget.destination.imageUrl!]
-            : <String>[];
+        ? [widget.destination.imageUrl!]
+        : <String>[];
     return SizedBox(
-      height: 250,
+      height: (MediaQuery.sizeOf(context).height * .34).clamp(200.0, 350.0),
       width: double.infinity,
       child: Stack(
         children: [
           Positioned.fill(
             child: imagePaths.isEmpty
-                ? _placeholder()
+                ? DestinationCover(widget.destination)
                 : PageView.builder(
                     itemCount: imagePaths.length,
-                    onPageChanged: (index) => setState(() => _activeIndex = index),
-                    itemBuilder: (_, index) => _buildImage(imagePaths[index]),
+                    onPageChanged: (index) =>
+                        setState(() => _activeIndex = index),
+                    itemBuilder: (_, index) => DestinationCover(
+                      widget.destination,
+                      path: imagePaths[index],
+                    ),
                   ),
           ),
           Positioned(
             top: 12,
             left: 12,
             child: _RoundIconButton(
-              icon: Icons.close_rounded,
+              icon: Icons.arrow_back_rounded,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
           ),
+          Positioned(
+            top: 12,
+            right: 12,
+            child: BookmarkButton(widget.destination),
+          ),
           if (imagePaths.length > 1)
             Positioned(
-            bottom: 10,
-            left: 0,
-            right: 0,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(imagePaths.length,
-                  (index) => _PageDot(active: index == _activeIndex)),
+              bottom: 10,
+              left: 0,
+              right: 0,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(
+                  imagePaths.length,
+                  (index) => _PageDot(active: index == _activeIndex),
+                ),
+              ),
             ),
-          ),
         ],
       ),
     );
   }
-
-  Widget _buildImage(String imagePath) => imagePath.startsWith('assets/')
-      ? Image.asset(imagePath, fit: BoxFit.cover)
-      : CachedNetworkImage(
-          imageUrl: imagePath,
-          fit: BoxFit.cover,
-          errorWidget: (_, __, ___) => _placeholder(),
-        );
-
-  Widget _placeholder() => Container(
-        color: const Color(0xFFE8F0FC),
-        alignment: Alignment.center,
-        child: const Icon(Icons.image_outlined,
-            size: 42, color: Color(0xFF89A278)),
-      );
 }
 
 class _RoundIconButton extends StatelessWidget {
@@ -206,10 +269,10 @@ class _RoundIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-        color: Colors.white.withOpacity(.92),
-        shape: const CircleBorder(),
-        child: IconButton(onPressed: onPressed, icon: Icon(icon)),
-      );
+    color: Colors.white,
+    shape: const CircleBorder(),
+    child: IconButton(tooltip: "Back", onPressed: onPressed, icon: Icon(icon)),
+  );
 }
 
 class _PageDot extends StatelessWidget {
@@ -218,35 +281,13 @@ class _PageDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: active ? 6 : 5,
-        height: active ? 6 : 5,
-        margin: const EdgeInsets.symmetric(horizontal: 3),
-        decoration: BoxDecoration(
-          color: active ? const Color(0xFF2377DD) : const Color(0xFFC8D2DE),
-          shape: BoxShape.circle,
-        ),
-      );
-}
-
-class _RatingStars extends StatelessWidget {
-  const _RatingStars({required this.rating});
-  final double rating;
-
-  @override
-  Widget build(BuildContext context) => Row(
-        children: [
-          ...List.generate(5, (index) {
-            final icon = rating >= index + 1
-                ? Icons.star_rounded
-                : rating > index
-                    ? Icons.star_half_rounded
-                    : Icons.star_outline_rounded;
-            return Icon(icon, size: 22, color: const Color(0xFF71813C));
-          }),
-          const SizedBox(width: 8),
-          Text(rating.toStringAsFixed(1),
-              style: const TextStyle(
-                  color: Color(0xFF274A33), fontWeight: FontWeight.w800)),
-        ],
-      );
+    width: active ? 20 : 7,
+    height: 7,
+    margin: const EdgeInsets.symmetric(horizontal: 3),
+    decoration: BoxDecoration(
+      color: active ? Colors.white : Colors.white54,
+      borderRadius: BorderRadius.circular(5),
+      boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black54)],
+    ),
+  );
 }

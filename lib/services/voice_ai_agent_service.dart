@@ -26,7 +26,6 @@ class AiUiDecision {
     this.attractionIds = const [],
     this.highlightedIds = const [],
     this.cardBadges = const {},
-    this.targetTab,
     this.openDestinationId,
   });
 
@@ -45,8 +44,28 @@ class AiUiDecision {
   final List<String> attractionIds;
   final List<String> highlightedIds;
   final Map<String, String> cardBadges;
-  final String? targetTab;
   final String? openDestinationId;
+
+  AiUiDecision withMosqueFirst(String id, String message) => AiUiDecision(
+    transcript: transcript,
+    assistantMessage: message,
+    preferenceSummary: preferenceSummary,
+    topChoiceId: id,
+    selectedState: selectedState,
+    useNearby5km: useNearby5km,
+    useCurrentLocation: useCurrentLocation,
+    layoutMode: layoutMode,
+    mosqueSectionTitle: mosqueSectionTitle,
+    placeSectionTitle: placeSectionTitle,
+    mosqueIds: [id, ...mosqueIds.where((item) => item != id)],
+    attractionIds: attractionIds,
+    highlightedIds: [
+      id,
+      ...highlightedIds.where((item) => item != id && item != topChoiceId),
+    ],
+    cardBadges: {...cardBadges}..remove(topChoiceId),
+    openDestinationId: openDestinationId,
+  );
 
   factory AiUiDecision.fromJson(Map<String, dynamic> json) {
     final layoutRaw = json['layout_mode']?.toString().toLowerCase().trim();
@@ -84,17 +103,21 @@ class AiUiDecision {
 
     return AiUiDecision(
       transcript: json['transcript']?.toString().trim() ?? '',
-      assistantMessage: json['assistant_message']?.toString().trim() ??
+      assistantMessage:
+          json['assistant_message']?.toString().trim() ??
           'Here is the top choice matching your preference.',
       preferenceSummary: json['preference_summary']?.toString().trim() ?? '',
       topChoiceId: (topIdRaw == null || topIdRaw.isEmpty || topIdRaw == 'null')
           ? null
           : topIdRaw,
       topChoiceReason:
-          (topReasonRaw == null || topReasonRaw.isEmpty || topReasonRaw == 'null')
-              ? null
-              : topReasonRaw,
-      selectedState: (stateRaw == null || stateRaw.isEmpty || stateRaw == 'null')
+          (topReasonRaw == null ||
+              topReasonRaw.isEmpty ||
+              topReasonRaw == 'null')
+          ? null
+          : topReasonRaw,
+      selectedState:
+          (stateRaw == null || stateRaw.isEmpty || stateRaw == 'null')
           ? null
           : stateRaw,
       useNearby5km: json['use_nearby_5km'] == true,
@@ -102,17 +125,16 @@ class AiUiDecision {
       layoutMode: layout,
       mosqueSectionTitle:
           (json['mosque_section_title']?.toString().trim().isNotEmpty == true)
-              ? json['mosque_section_title'].toString().trim()
-              : 'Mosque Near You',
+          ? json['mosque_section_title'].toString().trim()
+          : 'Mosque Near You',
       placeSectionTitle:
           (json['place_section_title']?.toString().trim().isNotEmpty == true)
-              ? json['place_section_title'].toString().trim()
-              : 'Places To Go Near the Mosque',
+          ? json['place_section_title'].toString().trim()
+          : 'Places To Go Near the Mosque',
       mosqueIds: parseIdList(json['mosque_ids']),
       attractionIds: parseIdList(json['attraction_ids']),
       highlightedIds: parseIdList(json['highlighted_ids']),
       cardBadges: badges,
-      targetTab: json['target_tab']?.toString().trim(),
       openDestinationId: json['open_destination_id']?.toString().trim(),
     );
   }
@@ -148,46 +170,54 @@ class VoiceAiAgentService {
               'longitude': userLng,
               'label': locationLabel ?? 'Device GPS',
               'within_5km_mosque_ids': nearby5kmMosques
-                  .map((m) => {
-                        'id': m.id.toString(),
-                        'name': m.name,
-                        'distance_m': m.distanceMeters,
-                      })
+                  .map(
+                    (m) => {
+                      'id': m.id.toString(),
+                      'name': m.name,
+                      'distance_m': m.distanceMeters,
+                    },
+                  )
                   .toList(),
               'within_5km_attraction_ids': nearby5kmAttractions
-                  .map((a) => {
-                        'id': a.id.toString(),
-                        'name': a.name,
-                        'distance_m': a.distanceMeters,
-                      })
+                  .map(
+                    (a) => {
+                      'id': a.id.toString(),
+                      'name': a.name,
+                      'distance_m': a.distanceMeters,
+                    },
+                  )
                   .toList(),
             }
           : null,
       'previous_preferences': previousPreferenceSummary,
       'previously_shown_places': previouslyShown,
       'mosques': allMosques
-          .map((m) => {
-                'id': m.id.toString(),
-                'name': m.name,
-                'state': m.state,
-                'city': m.city,
-                'rating': m.rating,
-                'uniqueness': m.uniqueness,
-                'architecture': m.architecture,
-                'description': m.description,
-              })
+          .map(
+            (m) => {
+              'id': m.id.toString(),
+              'name': m.name,
+              'state': m.state,
+              'city': m.city,
+              'rating': m.rating,
+              'uniqueness': m.uniqueness,
+              'architecture': m.architecture,
+              'description': m.description,
+            },
+          )
           .toList(),
       'attractions': allAttractions
-          .map((a) => {
-                'id': a.id.toString(),
-                'name': a.name,
-                'mosque_id': a.mosqueId,
-                'state': a.state,
-                'city': a.city,
-                'category': a.category,
-                'rating': a.rating,
-                'description': a.description,
-              })
+          .map(
+            (a) => {
+              'id': a.id.toString(),
+              'name': a.name,
+              'mosque_id': a.mosqueId,
+              'state': a.state,
+              'city': a.city,
+              'category': a.category,
+              'rating': a.rating,
+              'description': a.description,
+            },
+          )
           .toList(),
     };
 
@@ -206,11 +236,10 @@ Rules:
    - "compact" if the user asks for a compact/list/quick summary view,
    - "carousel" (default) otherwise.
 4. Set custom, engaging "mosque_section_title" and "place_section_title" reflecting their request (max 38 chars each).
-5. Select the single best #1 overall match (either a mosque or an attraction from the catalogue depending on what the user asked for) as "top_choice_id", and explain in 1-2 sentences why it is their ideal spot in "top_choice_reason". Also put the top 1 to 3 best-matching IDs in "highlighted_ids".
+5. Choose the first matching mosque as "top_choice_id". Only use an attraction when no mosque matches, and explain in 1-2 sentences why it is their ideal spot in "top_choice_reason". Also put the top 1 to 3 best-matching IDs in "highlighted_ids".
 6. In "card_badges", add short personalized tags (max 24 chars, e.g. "Waterfront Icon", "225m away", "Heritage Gem", "Wooden Craft") for the selected IDs explaining why each card matches.
-7. Set "target_tab" to "home" so the main page displays their Top Choice (unless they explicitly ask for another tab).
-8. DETAILS REQUESTS: when the user asks for more details / info / "tell me more" / "open" / "show me" about a place (by name, or with "that place", "the first one", "it"), resolve the place ONLY from "previously_shown_places" (what the app last displayed; the entry with "is_top_choice": true is the main one). Do NOT search the full mosques/attractions catalogue for it, and do not use any outside knowledge. Match the user's words loosely against those names only. If one matches, set "open_destination_id" to its ID and "top_choice_id" to the same ID, and set "assistant_message" to EXACTLY "Finding details about <place name>." (name without parenthetical aliases, nothing else). If previously_shown_places is empty or nothing in it matches, set "open_destination_id" to null and "assistant_message" to a short sentence asking which of the shown places they mean (or to ask for places first). Outside of details requests, "open_destination_id" is null.
-9. Return strictly valid JSON matching this schema:
+7. DETAILS REQUESTS: when the user asks for more details / info / "tell me more" / "open" / "show me" about a place (by name, or with "that place", "the first one", "it"), resolve the place ONLY from "previously_shown_places" (what the app last displayed; the entry with "is_top_choice": true is the main one). Do NOT search the full mosques/attractions catalogue for it, and do not use any outside knowledge. Match the user's words loosely against those names only. If one matches, set "open_destination_id" to its ID and "top_choice_id" to the same ID, and set "assistant_message" to EXACTLY "Finding details about <place name>." (name without parenthetical aliases, nothing else). If previously_shown_places is empty or nothing in it matches, set "open_destination_id" to null and "assistant_message" to a short sentence asking which of the shown places they mean (or to ask for places first). Outside of details requests, "open_destination_id" is null.
+8. Return strictly valid JSON matching this schema:
 {
   "transcript": "string",
   "assistant_message": "short spoken 1-sentence reply announcing the top choice",
@@ -227,16 +256,12 @@ Rules:
   "attraction_ids": ["uuid"],
   "highlighted_ids": ["uuid"],
   "card_badges": {"uuid": "short badge"},
-  "target_tab": "home",
   "open_destination_id": null
 }
 ''';
 
     final parts = <Map<String, dynamic>>[
-      {
-        'text':
-            'Catalogue & GPS Context JSON:\n${jsonEncode(catalogueJson)}',
-      },
+      {'text': 'Catalogue & GPS Context JSON:\n${jsonEncode(catalogueJson)}'},
     ];
 
     if (audioBytes != null && audioBytes.isNotEmpty) {
@@ -251,9 +276,7 @@ Rules:
             'Listen to this voice recording from the traveler and return the UI card manipulation JSON.',
       });
     } else if (textPrompt != null && textPrompt.trim().isNotEmpty) {
-      parts.add({
-        'text': 'Traveler request: "${textPrompt.trim()}"',
-      });
+      parts.add({'text': 'Traveler request: "${textPrompt.trim()}"'});
     }
 
     final payload = {
@@ -263,10 +286,7 @@ Rules:
         ],
       },
       'contents': [
-        {
-          'role': 'user',
-          'parts': parts,
-        },
+        {'role': 'user', 'parts': parts},
       ],
       'generationConfig': {
         'responseMimeType': 'application/json',
@@ -284,7 +304,7 @@ Rules:
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(
-        'Gemini API error (${response.statusCode}): ${response.body}',
+        'AI search failed (${response.statusCode}). Please retry.',
       );
     }
 
@@ -296,7 +316,8 @@ Rules:
     final content =
         (candidates.first as Map<String, dynamic>)['content'] as Map?;
     final responseParts = content?['parts'] as List?;
-    final rawText = responseParts
+    final rawText =
+        responseParts
             ?.map((p) => (p as Map)['text']?.toString() ?? '')
             .join()
             .trim() ??

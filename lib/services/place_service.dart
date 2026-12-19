@@ -1,9 +1,11 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../data/terengganu_data.dart';
 import '../models/place_model.dart';
 
 /// Supabase-backed destinations linked to mosque profiles.
 class PlaceService {
+  bool usingBundledPlaces = false;
   Future<List<PlaceModel>> fetchAllPlaces() => _fetch('place');
 
   Future<List<PlaceModel>> fetchAllFoods() => _fetch('food');
@@ -17,14 +19,22 @@ class PlaceService {
           .select()
           .eq('content_type', type)
           .eq('is_published', true)
-          .order('title');
+          .order('title')
+          .timeout(const Duration(seconds: 5));
       final places = (data as List)
-          .map((item) => PlaceModel.fromContent(Map<String, dynamic>.from(item)))
+          .map(
+            (item) => PlaceModel.fromContent(Map<String, dynamic>.from(item)),
+          )
           .toList();
-      return List.unmodifiable(places);
+      if (type != 'place' || places.isNotEmpty) {
+        if (type == 'place') usingBundledPlaces = false;
+        return List.unmodifiable(places);
+      }
     } catch (_) {
-      return const [];
+      if (type != 'place') return const [];
     }
+    usingBundledPlaces = true;
+    return List.unmodifiable(terengganuPlaces);
   }
 
   Future<List<PlaceModel>> fetchPlacesNearMosque(dynamic mosqueId) async {
